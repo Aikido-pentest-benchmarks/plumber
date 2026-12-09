@@ -24,12 +24,9 @@ const NON_WIREABLE_FIELD_TYPES = new Set([
 
 // Fields whose answer arrives as `answerArray` instead of `answer` — see
 // process-v3-responses.ts / process-v4-responses.ts.
-const ANSWER_ARRAY_FIELD_TYPES = new Set([
-  'checkbox',
-  'table',
-  'address',
-  'signature',
-])
+// IMPORTANT: signature is excluded because decrypt-form-response.ts deletes its
+// `answerArray` and stores the status in `answer`.
+const ANSWER_ARRAY_FIELD_TYPES = new Set(['checkbox', 'table', 'address'])
 
 export interface McpFormField {
   id: string

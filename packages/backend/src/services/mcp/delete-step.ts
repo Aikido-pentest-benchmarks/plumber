@@ -1,6 +1,11 @@
 import { raw } from 'objection'
 
 import { removeMrfSteps } from '@/apps/formsg/triggers/new-submission/remove-mrf-steps'
+import { expandIfThenBlockDeletions } from '@/apps/toolbox/actions/if-then/infra/end-step-utils'
+import {
+  repairEndStepsOnDeleteStep,
+  upgradeIfThenV1BlocksIfEnabled,
+} from '@/apps/toolbox/common/validate-end-step'
 import { hasStepReference } from '@/helpers/check-step-parameters'
 import Flow from '@/models/flow'
 import Step from '@/models/step'
@@ -31,16 +36,30 @@ export async function deleteStepService({
 
     const flow = step.flow
 
-    if (step.type === 'trigger') {
+    // Mirrors the editor's deleteStep so if-then blocks stay consistent: the
+    // whole block is deleted together and surviving blocks get their end steps
+    // repaired.
+    await upgradeIfThenV1BlocksIfEnabled(
+      trx,
+      flow,
+      await flow.$relatedQuery('steps', trx).orderBy('position', 'asc'),
+      new Set([stepId]),
+    )
+    const stepsBeforeDelete = await flow
+      .$relatedQuery('steps', trx)
+      .orderBy('position', 'asc')
+
+    const { expandedIds } = expandIfThenBlockDeletions(stepsBeforeDelete, [
+      stepId,
+    ])
+    const stepsToDelete = stepsBeforeDelete.filter((s) => expandedIds.has(s.id))
+
+    if (stepsToDelete.length === 1 && stepsToDelete[0].type === 'trigger') {
       if (step.appKey === 'formsg' && step.key === 'newSubmission') {
         await removeMrfSteps(flow.id, trx)
       }
 
-      const allSteps = await flow
-        .$relatedQuery('steps', trx)
-        .where('id', '!=', stepId)
-        .orderBy('position', 'asc')
-
+      const allSteps = stepsBeforeDelete.filter((s) => s.id !== stepId)
       const stepsToInvalidate = getStepsToInvalidate(
         allSteps,
         new Set([stepId]),
@@ -59,26 +78,37 @@ export async function deleteStepService({
         connectionId: null,
       })
     } else {
-      const allSteps = await flow
-        .$relatedQuery('steps', trx)
-        .where('id', '!=', stepId)
-        .orderBy('position', 'asc')
+      if (
+        !stepsToDelete.every(
+          (s, index) =>
+            (index === 0 ||
+              s.position === stepsToDelete[index - 1].position + 1) &&
+            s.type === 'action',
+        )
+      ) {
+        throw new Error('Must delete contiguous action steps')
+      }
 
-      const stepsToInvalidate = getStepsToInvalidate(
-        allSteps,
-        new Set([stepId]),
-      )
+      const stepIds = stepsToDelete.map((s) => s.id)
+      const allSteps = stepsBeforeDelete.filter((s) => !expandedIds.has(s.id))
+      const stepsToInvalidate = getStepsToInvalidate(allSteps, new Set(stepIds))
       await Step.query(trx)
         .findByIds(stepsToInvalidate)
         .patch({ status: 'incomplete' })
 
-      await Step.query(trx).findById(stepId).delete()
+      await Step.query(trx).findByIds(stepIds).delete()
 
       await flow
         .$relatedQuery('steps', trx)
-        .where('position', '>', step.position)
-        .patch({ position: raw('position - 1') })
+        .where(
+          'position',
+          '>',
+          stepsToDelete[stepsToDelete.length - 1].position,
+        )
+        .patch({ position: raw(`position - ${stepsToDelete.length}`) })
     }
+
+    await repairEndStepsOnDeleteStep({ trx, flow, stepsBeforeDelete })
 
     await flow.patchLastUpdated({
       flowId: flow.id,

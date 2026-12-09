@@ -9,12 +9,18 @@ import apps from '@/apps'
 import { parseFormIdFormat } from '@/apps/formsg/auth/verify-credentials'
 import type { FormSchema } from '@/apps/formsg/common/types'
 import { fetchFormSchema } from '@/apps/formsg/triggers/new-submission/fetch-form-schema'
+import {
+  addFlowConnection,
+  addFlowTableConnection,
+} from '@/helpers/add-flow-connection'
 import globalVariable from '@/helpers/global-variable'
 import App from '@/models/app'
 import Connection from '@/models/connection'
 import Flow from '@/models/flow'
 import Step from '@/models/step'
 import type User from '@/models/user'
+import { getConnection } from '@/services/connection'
+import type Context from '@/types/express/context'
 
 import { registerConnectionService } from './register-connection'
 import { verifyConnectionRegistrationService } from './verify-connection-registration'
@@ -83,7 +89,7 @@ export async function updateStepParametersService({
   parameters,
   connectionId,
 }: UpdateStepParametersInput): Promise<McpUpdateStepParametersResult> {
-  const { step, rawApp } = await Step.transaction(async (trx) => {
+  const { step, rawApp, flow } = await Step.transaction(async (trx) => {
     const accessible = await user
       .withAccessibleSteps({ requiredRole: 'editor', trx })
       .findOne({
@@ -162,9 +168,15 @@ export async function updateStepParametersService({
     }
 
     if (connectionId !== undefined) {
-      const connection = await user
-        .withAccessibleConnections({ requiredRole: 'viewer' })
-        .findOne({ 'connections.id': connectionId })
+      // Scope to this pipe like the editor's updateStep does. Editors can only
+      // use connections shared into this pipe. Only the owner can use their own.
+      const connection = await getConnection({
+        context: { currentUser: user } as Context,
+        connectionId,
+        flowId: pipeId,
+        includeOwnConnections: accessible.flow?.role === 'owner',
+        trx,
+      }).catch(() => null)
 
       if (!connection) {
         throw new Error('Connection not found')
@@ -184,7 +196,23 @@ export async function updateStepParametersService({
       status: 'incomplete',
     })
 
-    return { step: updatedStep, rawApp }
+    // Mirrors the editor's updateStep: adds the user as a collaborator of the
+    // Tile so it shows up for later collaborators.
+    if (step.appKey === 'tiles' && updatedStep.parameters?.tableId) {
+      await addFlowTableConnection({
+        flowId: pipeId,
+        tableId: updatedStep.parameters.tableId as string,
+        addedBy: user.id,
+        flowOwnerId: accessible.flow.userId,
+        trx,
+      })
+    }
+
+    return {
+      step: updatedStep,
+      rawApp,
+      flow: accessible.flow,
+    }
   })
 
   const result: McpUpdateStepParametersResult = { step }
@@ -274,5 +302,28 @@ export async function updateStepParametersService({
     }
   }
 
+  await recordFlowSideEffects({ user, flow, step: result.step })
+
   return result
+}
+
+/**
+ * Keeps flow_connections and the pipe's updatedAt in sync, as the editor's
+ * updateStep does. The updatedAt bump lets stale editor tabs hit the conflict
+ * check instead of overwriting AI edits.
+ */
+async function recordFlowSideEffects({
+  user,
+  flow,
+  step,
+}: {
+  user: User
+  flow: Flow
+  step: Step
+}): Promise<void> {
+  if (step.appKey !== 'tiles' && step.connectionId && flow.role === 'owner') {
+    await addFlowConnection({ step, addedBy: user.id })
+  }
+
+  await flow.patchLastUpdated({ flowId: flow.id, updatedBy: user.id })
 }

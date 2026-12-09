@@ -27,9 +27,10 @@ const MAX_MESSAGES = 150
 // chat-summary prompt.
 const MAX_RAW_MESSAGES = MAX_MESSAGES + 1
 const MAX_TEXT_LENGTH = 10000 // characters per message part (~2,500 tokens)
-// Tool-use turns can produce many parts (step-start + tool-invocation per call + text),
-// so allow enough headroom for up to ~10 tool calls per assistant turn.
-const MAX_PARTS_PER_MESSAGE = 50
+// A turn runs up to 10 model steps (stepCountIs in index.ts). Each step can emit
+// step-start, text, several parallel tool parts and a data-stepUpdate part per
+// update_step_parameters call, so 50 was exceeded by tool-heavy turns.
+const MAX_PARTS_PER_MESSAGE = 200
 
 // Tool invocation part shape — shared by all MCP bridge tool entries below.
 // The backend does not process these parts; it only needs to accept them when
@@ -90,7 +91,8 @@ const messagePartSchema = z.discriminatedUnion('type', [
     data: z
       .object({
         question: z.string(),
-        stepId: z.uuid().optional(),
+        // The model writes STEP_ID as free text, so it is not always a UUID.
+        stepId: z.string().optional(),
         key: z.string().optional(),
         appKey: z.string().optional(),
       })
@@ -149,12 +151,13 @@ const messagePartSchema = z.discriminatedUnion('type', [
       steps: z.array(
         z.object({
           id: z.uuid(),
-          appKey: z.string(),
-          key: z.string(),
+          // Null for empty trigger slots and steps created without a key.
+          appKey: z.string().nullable(),
+          key: z.string().nullable(),
           type: z.string(),
           position: z.number(),
-          status: z.string(),
-          parameters: z.record(z.string(), z.unknown()),
+          status: z.string().nullable(),
+          parameters: z.record(z.string(), z.unknown()).nullable(),
           connectionId: z.string().nullable(),
           connectionLabel: z.string().nullable().optional(),
         }),

@@ -197,6 +197,8 @@ const handleChatStream = observe(
         })
       }
 
+      const mcpStepConfig = aiBuilderFlag.config.mcpStepConfig ?? false
+
       let workflowError = 'Unable to generate the workflow.'
 
       let activePipeId: string | null = null
@@ -220,8 +222,12 @@ const handleChatStream = observe(
           const result = streamText({
             model,
             messages: allMessages,
-            tools: { ...gitbookTools, ...mcpTools },
-            stopWhen: stepCountIs(10),
+            // Bridge tools create pipes and send real messages, and only the
+            // mcpStepConfig path renders their results to the user.
+            tools: mcpStepConfig
+              ? { ...gitbookTools, ...mcpTools }
+              : gitbookTools,
+            stopWhen: stepCountIs(mcpStepConfig ? 10 : 5),
             experimental_transform: smoothStream({
               chunking: 'word', // Stream word-by-word for typing effect
             }),
@@ -259,9 +265,6 @@ const handleChatStream = observe(
 
                 updateActiveObservation({ output: event })
                 updateActiveTrace({ output: event })
-
-                const mcpStepConfig =
-                  aiBuilderFlag.config.mcpStepConfig ?? false
 
                 if (mcpStepConfig) {
                   // Phase 2a: LLM proposed a workflow (WORKFLOW_METADATA present, no tools ran)

@@ -152,6 +152,43 @@ import { createMcpBridgeTools } from '@/helpers/mcp-bridge-tools'
 describe('chat handler — GitBook MCP integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getAiBuilderFlag).mockReturnValue({
+      enabled: true,
+      config: {
+        chatPromptName: 'chat',
+        chatSummaryPromptName: 'chat-summary',
+        version: 'production',
+        mcpStepConfig: true,
+      },
+    } as unknown as ReturnType<typeof getAiBuilderFlag>)
+  })
+
+  it('does not expose bridge tools when mcpStepConfig is off', async () => {
+    vi.mocked(getAiBuilderFlag).mockReturnValue({
+      enabled: true,
+      config: {
+        chatPromptName: 'chat',
+        chatSummaryPromptName: 'chat-summary',
+        version: 'production',
+        mcpStepConfig: false,
+      },
+    } as unknown as ReturnType<typeof getAiBuilderFlag>)
+    const mockGitbookTools = { search: vi.fn() }
+    vi.mocked(experimental_createMCPClient).mockResolvedValue({
+      tools: vi.fn().mockResolvedValue(mockGitbookTools),
+      close: vi.fn(),
+    } as unknown as Awaited<ReturnType<typeof experimental_createMCPClient>>)
+    vi.mocked(createMcpBridgeTools).mockReturnValue({
+      list_apps: vi.fn(),
+    } as unknown as ReturnType<typeof createMcpBridgeTools>)
+
+    const handler = router.stack[0].route.stack[0].handle
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await handler(makeReq() as any, makeRes() as any, vi.fn())
+
+    expect(streamText).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: mockGitbookTools }),
+    )
   })
 
   it('passes merged gitbook + bridge tools and stopWhen to streamText when MCP client connects', async () => {

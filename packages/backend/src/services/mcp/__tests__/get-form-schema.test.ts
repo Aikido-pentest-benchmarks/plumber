@@ -135,6 +135,33 @@ describe('getFormSchemaService', () => {
       })
     })
 
+    it('maps signature fields to the answer variable path', async () => {
+      vi.mocked(axios.get).mockResolvedValue(
+        mockForm({
+          form_fields: [
+            {
+              _id: 'f1',
+              title: 'Signature',
+              fieldType: 'signature',
+              required: false,
+            },
+          ],
+        }),
+      )
+
+      const result = await getFormSchemaService(FORM_ID)
+
+      expect(result).toMatchObject({
+        fields: [
+          {
+            id: 'f1',
+            answerType: 'answer',
+            variablePath: 'fields.f1.answer',
+          },
+        ],
+      })
+    })
+
     it('skips non-wireable fields (section/statement/image/children)', async () => {
       vi.mocked(axios.get).mockResolvedValue(
         mockForm({
