@@ -1,0 +1,257 @@
+import type {
+  IFieldDropdown,
+  IFieldDropdownOption,
+  TDataOutMetadatumType,
+  TFieldDropdownOptionIcon,
+} from '@plumber/types'
+
+import { useCallback, useContext, useMemo } from 'react'
+import { useController, useFormContext } from 'react-hook-form'
+import { BiHash, BiListOl, BiText } from 'react-icons/bi'
+import Markdown from 'react-markdown'
+import { As, Box, Flex, FormControl, useDisclosure } from '@chakra-ui/react'
+import {
+  FormErrorMessage,
+  FormLabel,
+  Link,
+} from '@opengovsg/design-system-react'
+
+import { ComboboxItem, SingleSelect } from '@/components/SingleSelect'
+import { EditorContext } from '@/contexts/Editor'
+import { StepExecutionsContext } from '@/contexts/StepExecutions'
+
+import extractVariablesAsItems from '../MultiSelect/helpers/extract-variables-as-items'
+
+import AddNewOptionModal, {
+  INLINE_ADD_NEW_VALIDATE,
+  useCreateNewOption,
+} from './AddNewOptionModal'
+
+export interface ControlledAutocompleteProps {
+  options: IFieldDropdownOption[]
+  defaultValue?: string
+  loading: boolean
+  freeSolo?: boolean
+  name: string
+  label?: string
+  showOptionValue?: boolean
+  description?: string
+  onRefresh?: () => void
+  required?: boolean
+  placeholder?: string
+  addNewOption?: IFieldDropdown['addNewOption']
+  clickableLink?: IFieldDropdown['clickableLink']
+  isSearchable?: boolean
+  variableTypes?: TDataOutMetadatumType[]
+}
+
+const OPTION_ICONS: Record<TFieldDropdownOptionIcon, As> = {
+  text: BiText,
+  hash: BiHash,
+  'list-ol': BiListOl,
+}
+
+const formComboboxOptions = (
+  options: readonly IFieldDropdownOption[],
+  showOptionValue?: boolean,
+) => {
+  const result: ComboboxItem[] = []
+  for (const option of options) {
+    const item = {
+      value: option['value']?.toString(),
+      // Display value if label does not exist
+      label: option['label'] ?? (option.value?.toString() || ''),
+      // Always hide value if description is availble.
+      description:
+        option['description'] ??
+        (showOptionValue ? option['value'].toString() : ''),
+      icon: option.icon ? OPTION_ICONS[option.icon] : undefined,
+    } satisfies ComboboxItem
+    result.push(item)
+  }
+  return result
+}
+
+function ControlledAutocomplete(
+  props: ControlledAutocompleteProps,
+): React.ReactElement {
+  const { control, getValues } = useFormContext()
+  const {
+    name,
+    label,
+    defaultValue,
+    description,
+    options = [],
+    showOptionValue,
+    freeSolo: rawFreeSolo,
+    onRefresh,
+    loading,
+    required,
+    placeholder,
+    addNewOption,
+    clickableLink,
+    isSearchable,
+    variableTypes = null,
+  } = props
+  const { allApps, readOnly, flowId } = useContext(EditorContext)
+  const { priorExecutionSteps } = useContext(StepExecutionsContext)
+  /**
+   * allow extraction of specific variables to a dropdown, e.g., files from FormSG
+   */
+  const items = useMemo(() => {
+    if (variableTypes) {
+      return extractVariablesAsItems(
+        priorExecutionSteps,
+        variableTypes,
+        allApps,
+      )
+    }
+    return formComboboxOptions(options, showOptionValue)
+  }, [variableTypes, options, showOptionValue, priorExecutionSteps, allApps])
+
+  // Do not support freeSolo if there are numerical options. Since no use case
+  // for it yet and it makes things more complex.
+  const freeSolo = useMemo(() => {
+    if (
+      options.length &&
+      options.every((option) => typeof option.value !== 'string') &&
+      !readOnly
+    ) {
+      return false
+    }
+    return rawFreeSolo
+  }, [options, rawFreeSolo, readOnly])
+
+  /**
+   * useController is used here instead of the Controller component
+   * so that we could call the onChange handler
+   */
+  const {
+    field: { value: fieldValue, onChange: fieldOnChange, ref },
+    fieldState: { isTouched, error },
+  } = useController({
+    name,
+    control,
+    rules: { required },
+    // fixme: this default value is not working as expected
+    defaultValue: defaultValue ?? '',
+  })
+
+  const isError = Boolean(isTouched && error)
+
+  // Control add new option modal
+  const {
+    onClose: onNewOptionModalClose,
+    onOpen: onNewOptionModalOpen,
+    isOpen: isNewOptionModalOpen,
+  } = useDisclosure()
+
+  const { createNewOption, isCreatingNewOption } =
+    useCreateNewOption(fieldOnChange)
+
+  const onNewOptionModalSubmit = useCallback(
+    (inputValue: string) => {
+      onNewOptionModalClose()
+      createNewOption({
+        inputValue,
+        addNewId: addNewOption?.id,
+        parameters: getValues('parameters'),
+        flowId,
+      })
+    },
+    [
+      addNewOption?.id,
+      createNewOption,
+      getValues,
+      onNewOptionModalClose,
+      flowId,
+    ],
+  )
+
+  const onNewOptionInlineSelected = useCallback(
+    (inputValue: string) => {
+      createNewOption({
+        inputValue,
+        addNewId: addNewOption?.id,
+        parameters: getValues('parameters'),
+      })
+    },
+    [createNewOption, getValues, addNewOption?.id],
+  )
+
+  return (
+    <FormControl isInvalid={isError}>
+      {label && (
+        <FormLabel
+          isRequired={required}
+          description={
+            description && (
+              <Markdown linkTarget="_blank">{description}</Markdown>
+            )
+          }
+        >
+          {label}
+          {clickableLink && fieldValue && (
+            <Link
+              fontWeight="normal"
+              href={clickableLink.url.replaceAll(
+                '{value}',
+                encodeURIComponent(fieldValue),
+              )}
+              target="_blank"
+              ml={1}
+              isExternal
+            >
+              ({clickableLink.label})
+            </Link>
+          )}
+        </FormLabel>
+      )}
+      {/* Dropdown row option content */}
+      <Flex>
+        <Box flex={1}>
+          <SingleSelect
+            name="choose-dropdown-option"
+            colorScheme="secondary"
+            isClearable={!required}
+            items={items}
+            onChange={(e) => !readOnly && fieldOnChange(e)}
+            value={fieldValue ?? defaultValue}
+            placeholder={placeholder}
+            ref={ref}
+            data-test={`${name}-autocomplete`}
+            onRefresh={onRefresh}
+            isRefreshLoading={loading}
+            freeSolo={freeSolo}
+            isSearchable={isSearchable}
+            addNew={
+              addNewOption && !readOnly
+                ? {
+                    type: addNewOption.type,
+                    label: addNewOption.label,
+                    onSelected:
+                      addNewOption?.type === 'modal'
+                        ? onNewOptionModalOpen
+                        : onNewOptionInlineSelected,
+                    isCreating: isCreatingNewOption,
+                    validate: INLINE_ADD_NEW_VALIDATE[addNewOption.id],
+                  }
+                : undefined
+            }
+          />
+        </Box>
+      </Flex>
+      {isError && <FormErrorMessage>{error?.message}</FormErrorMessage>}
+      {/* the input state in the modal is reset on unmount */}
+      {addNewOption?.type === 'modal' && isNewOptionModalOpen && (
+        <AddNewOptionModal
+          addNewId={addNewOption.id}
+          onClose={onNewOptionModalClose}
+          onSubmit={onNewOptionModalSubmit}
+        />
+      )}
+    </FormControl>
+  )
+}
+
+export default ControlledAutocomplete

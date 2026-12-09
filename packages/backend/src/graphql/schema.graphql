@@ -1,0 +1,1239 @@
+type Query {
+  getApp(key: String!, flowId: String): App
+  getConnectedApps: [App]
+  testConnection(
+    connectionId: String!
+    flowId: String
+    supportsConnectionRegistration: Boolean
+  ): TestConnectionResult
+  getFlow(id: String!): Flow
+  getFlows(
+    limit: Int!
+    offset: Int!
+    appKey: String
+    connectionId: String
+    name: String
+    active: Boolean
+  ): PaginatedFlows
+  getTestExecutionSteps(
+    flowId: String!
+    ignoreTestExecutionId: Boolean
+  ): [ExecutionStep]
+  getExecution(executionId: String!): Execution
+  getExecutions(
+    limit: Int!
+    offset: Int!
+    flowId: String!
+    status: String
+  ): PaginatedExecutions
+  getExecutionSteps(
+    executionId: String!
+    limit: Int!
+    offset: Int!
+    iteration: Int
+  ): PaginatedExecutionSteps
+  getDynamicData(
+    stepId: String!
+    key: String!
+    parameters: JSONObject
+  ): [JSONObject]
+  getFlowConnections(flowId: String!): [SharedFlowConnection!]!
+  # Tiles
+  getTable(tableId: String!): TableMetadata!
+  getTableConnections(tableIds: [String!]!): JSONObject
+  getTables(limit: Int!, offset: Int!, name: String): PaginatedTables!
+  # Tiles rows
+  getAllRows(tableId: String!, stringifiedCursor: String): GetTableRowsResult!
+  getCurrentUser: User
+  healthcheck: AppHealth
+  getPlumberStats: Stats
+  # Flow transfers
+  getPendingFlowTransfers: [FlowTransfer!]!
+  getFlowTransferDetails(flowId: String!): [StepTransferDetails]!
+  # Admin queries
+  admin: AdminQuery!
+  # Templates (including demo templates)
+  getTemplates(tag: TemplateTagType): [Template!]!
+}
+
+type AdminQuery {
+  getFlowOwner(flowId: String!): User
+  getExecutionOwner(executionId: String!): User
+  getTableOwner(tableId: String!): User
+  searchUsersByEmail(query: String!): [User!]!
+  getPausedGroups(appKey: String!): [String!]!
+}
+
+type Mutation {
+  createConnection(input: CreateConnectionInput): Connection
+  generateAuthUrl(input: GenerateAuthUrlInput): AuthLink
+  updateConnection(input: UpdateConnectionInput): Connection
+  resetConnection(input: ResetConnectionInput): Connection
+  verifyConnection(input: VerifyConnectionInput): Connection
+  deleteConnection(input: DeleteConnectionInput): Boolean
+  registerConnection(input: RegisterConnectionInput): Boolean
+  # Flows
+  createFlow(input: CreateFlowInput): Flow
+  createFlowWithSteps(input: CreateFlowWithStepsInput): Flow
+  createTemplatedFlow(input: CreateTemplatedFlowInput): Flow
+  updateFlow(input: UpdateFlowInput): Flow
+  updateFlowStatus(input: UpdateFlowStatusInput): Flow
+  updateFlowConfig(input: UpdateFlowConfigInput): Flow
+  executeStep(input: ExecuteStepInput): ExecutionStep!
+  deleteFlow(input: DeleteFlowInput): Boolean
+  createStep(input: CreateStepInput): Step
+  updateStep(input: UpdateStepInput): Step
+  updateStepPositions(input: UpdateStepPositionsInput): Flow
+  deleteStep(input: DeleteStepInput): Flow
+  requestOtp(input: RequestOtpInput): Boolean
+  verifyOtp(input: VerifyOtpInput): Boolean
+  retryExecutionStep(input: RetryExecutionStepInput): Boolean
+  retryPartialStep(input: RetryPartialStepInput!): Boolean
+  bulkRetryExecutions(
+    input: BulkRetryExecutionsInput
+  ): BulkRetryExecutionsResult!
+  bulkRetryIterations(
+    input: BulkRetryIterationsInput
+  ): BulkRetryIterationsResult!
+  dynamicAction(input: DynamicActionInput!): JSONObject!
+  logout: LogoutResult
+  loginWithSgid(input: OidcLoginInput!): LoginWithSgidResult!
+  loginWithSso(input: OidcLoginInput!): Boolean!
+  loginWithSelectedSgid(
+    input: LoginWithSelectedSgidInput!
+  ): LoginWithSelectedSgidResult!
+  duplicateBranch(input: DuplicateBranchInput): DuplicateBranchResult
+  duplicateFlow(input: DuplicateFlowInput): Flow
+  # Flow collaborators
+  upsertFlowCollaborator(input: FlowCollaboratorInput!): Boolean!
+  deleteFlowCollaborator(input: DeleteFlowCollaboratorInput!): Boolean!
+  deleteFlowConnection(input: DeleteFlowConnectionInput!): Boolean!
+  # S3 operations
+  generatePresignedPost(input: GeneratePresignedPostInput): PresignedPostObject
+  deleteUploadedFile(id: String!, flowUpdatedAt: String!): Boolean
+  # Tiles
+  createTable(input: CreateTableInput!): TableMetadata!
+  createShareableTableLink(tableId: ID!): String!
+  deleteShareableTableLink(tableId: ID!): Boolean!
+  setTableViewPassword(input: SetTableViewPasswordInput!): Boolean!
+  deleteTableViewPassword(tableId: ID!): Boolean!
+  verifyTableViewPassword(input: VerifyTableViewPasswordInput!): String!
+  updateTable(input: UpdateTableInput!): TableMetadata!
+  deleteTable(input: DeleteTableInput!): Boolean!
+  # Tiles rows
+  createRow(input: CreateTableRowInput!): ID!
+  createRows(input: CreateTableRowsInput!): Boolean
+  updateRow(input: UpdateTableRowInput!): ID!
+  deleteRows(input: DeleteTableRowsInput!): [ID!]!
+  # Tiles collaborators
+  upsertTableCollaborator(input: TableCollaboratorInput!): Boolean!
+  deleteTableCollaborator(input: DeleteTableCollaboratorInput!): Boolean!
+  # Flow transfers
+  createFlowTransfer(input: CreateFlowTransferInput!): FlowTransfer!
+  updateFlowTransferStatus(input: UpdateFlowTransferStatusInput): FlowTransfer!
+  # Ai builder mutations
+  updateChatFeedback(input: UpdateChatFeedbackInput!): Boolean!
+  # Admin mutations
+  admin: AdminMutation!
+}
+
+input FeedbackInput {
+  category: String
+  comment: String
+}
+
+input UpdateChatFeedbackInput {
+  traceId: String!
+  feedback: FeedbackInput
+  score: Int!
+}
+
+input FlowAiBuilderConfigInput {
+  traceId: String!
+}
+
+input CreateFlowWithStepsInput {
+  flowName: String!
+  steps: [StepInput!]!
+  aiBuilderConfig: FlowAiBuilderConfigInput!
+}
+
+type AdminMutation {
+  pauseGroup(input: PauseGroupInput!): Boolean
+  resumeGroup(input: ResumeGroupInput!): Boolean
+  setGroupConcurrency(input: SetGroupConcurrencyInput!): Int!
+}
+
+"""
+Exposes a URL that specifies the behaviour of this scalar.
+"""
+directive @specifiedBy(
+  """
+  The URL that specifies the behaviour of this scalar.
+  """
+  url: String!
+) on SCALAR
+
+enum FieldVisibilityOp {
+  always_true
+  is_empty
+  equals
+  not_equals
+}
+
+type FieldVisibilityCondition {
+  op: FieldVisibilityOp!
+  fieldKey: String
+  fieldValue: JSONPrimitive
+}
+
+enum SetupMessageVariant {
+  info
+  warning
+}
+
+type SetupMessage {
+  variant: SetupMessageVariant!
+  messageBody: String!
+}
+
+type Action {
+  name: String
+  key: String
+  description: String
+  hiddenFromUser: Boolean
+  groupsLaterSteps: Boolean
+  setupMessage: SetupMessage
+  isNew: Boolean
+  linkToGuide: String
+  substeps: [ActionSubstep]
+}
+
+type ActionSubstep {
+  key: String
+  name: String
+  arguments: [ActionSubstepArgument]
+}
+
+enum DropdownAddNewOptionType {
+  modal
+  inline
+}
+
+type DropdownAddNewOption {
+  id: String!
+  type: DropdownAddNewOptionType!
+  label: String!
+}
+
+enum RteMenuOption {
+  Bold
+  Italic
+  Underline
+  LinkSet
+  LinkRemove
+  Heading1
+  Heading2
+  Heading3
+  Heading4
+  ListBullet
+  ListOrdered
+  ImageAdd
+  TableAdd
+  ColumnAdd
+  ColumnRemove
+  RowAdd
+  RowRemove
+  FormatClear
+  Undo
+  Redo
+  Divider
+}
+
+type ActionSubstepArgument {
+  label: String
+  key: String
+  type: String
+  description: String
+  required: Boolean
+  variables: Boolean
+  variableTypes: [String]
+  allowArbitrary: Boolean
+  isSearchable: Boolean
+  placeholder: String
+  showOptionValue: Boolean
+  customStyle: JSONObject
+  options: [ArgumentOption]
+  value: JSONObject
+  source: ActionSubstepArgumentSource
+  hiddenIf: FieldVisibilityCondition
+  addRowButtonText: String
+  tooltipText: String
+  noVariablesMessage: String
+  """
+  Can be either:
+  - A static string value (e.g., "Default text")
+  - A dynamic object with fieldKey and options (e.g., { fieldKey: "promptType", options: { analyse: "Analyse this" } })
+  """
+  defaultValue: JSONObject
+
+  # Only for string and multiline
+  singleVariableSelection: Boolean
+
+  # Only for dropdown
+  addNewOption: DropdownAddNewOption
+  clickableLink: DropdownClickableLink
+
+  # Only for multirow
+  subFields: [ActionSubstepArgument]
+  maxRows: Int
+
+  # Only for rich text
+  customRteMenuOptions: [RteMenuOption]
+  supportTableDisplay: Boolean
+  presets: [ActionSubStepPreset]
+
+  # Only for attachments
+  maxFiles: Int
+}
+
+type DropdownClickableLink {
+  label: String
+  url: String
+}
+
+type ActionSubstepArgumentSource {
+  type: String
+  name: String
+  arguments: [ActionSubstepArgumentSourceArgument]
+}
+
+type ActionSubstepArgumentSourceArgument {
+  name: String
+  value: String
+}
+
+type ActionSubStepPresetAssignment {
+  fieldKey: String!
+  value: JSONObject
+}
+
+type ActionSubStepPreset {
+  key: String!
+  label: String!
+  description: String!
+  assignments: [ActionSubStepPresetAssignment!]!
+}
+
+type App {
+  name: String
+  key: String
+  connectionCount: Int
+  flowCount: Int
+  iconUrl: String
+  docUrl: String
+  authDocUrl: String
+  primaryColor: String
+  auth: AppAuth
+  triggers: [Trigger]
+  actions: [Action]
+  connections: [Connection]
+  description: String
+  isNewApp: Boolean
+  setupMessage: SetupMessage
+  demoVideoDetails: DemoVideoDetails
+  category: AppCategory
+}
+
+enum AppCategory {
+  data
+  communication
+  logic
+  ai
+  others
+}
+
+type DemoVideoDetails {
+  url: String!
+  title: String!
+}
+
+type ConnectionModalLabel {
+  chooseConnectionLabel: String
+  addConnectionLabel: String
+}
+
+type AppAuth {
+  connectionType: String!
+  connectionRegistrationType: String
+  fields: [Field] # Only for user-added connections
+  authenticationSteps: [AuthenticationStep]
+  reconnectionSteps: [ReconnectionStep]
+  connectionModalLabel: ConnectionModalLabel
+  autoCheckStep: Boolean
+}
+
+enum ArgumentEnumType {
+  integer
+  string
+}
+
+type AuthenticationStep {
+  type: String
+  name: String
+  arguments: [AuthenticationStepArgument]
+}
+
+type AuthenticationStepArgument {
+  name: String
+  value: String
+  type: ArgumentEnumType
+  properties: [AuthenticationStepProperty]
+}
+
+type AuthenticationStepProperty {
+  name: String
+  value: String
+}
+
+type AuthLink {
+  url: String
+}
+
+type Connection {
+  id: String
+  key: String
+  formattedData: ConnectionData
+  verified: Boolean
+  app: App
+  createdAt: String
+  flowCount: Int
+  description: String
+}
+
+type ConnectionData {
+  screenName: String
+  env: String
+}
+
+type ExecutionStep {
+  id: String
+  executionId: String
+  stepId: String
+  step: Step
+  appKey: String
+  iconUrl: String
+  jobId: String
+  status: String
+  dataIn: JSONObject
+  dataOut: JSONObject
+  dataOutMetadata: JSONObject
+  errorDetails: JSONObject
+  createdAt: String
+  updatedAt: String
+  metadata: ExecutionStepMetadata!
+  key: String
+}
+
+type ExecutionStepMetadata {
+  isMock: Boolean
+  lastTestSubmissionDate: String
+  iteration: Int
+  iterations: Int
+  iterationStatus: JSONObject
+  isLastIteration: Boolean
+  isLastStep: Boolean
+}
+
+type Field {
+  key: String
+  label: String
+  type: String
+  required: Boolean
+  readOnly: Boolean
+  value: String
+  placeholder: String
+  description: String
+  allowArbitrary: Boolean
+  docUrl: String
+  clickToCopy: Boolean
+  autoComplete: String
+  showOptionValue: Boolean
+  options: [ArgumentOption]
+}
+
+type PaginatedFlows {
+  edges: [FlowEdge]!
+  pageInfo: PageInfo!
+}
+
+type FlowEdge {
+  node: Flow
+}
+
+type Flow {
+  id: String
+  name: String
+  active: Boolean
+  steps: [Step]
+  createdAt: String
+  updatedAt: String
+  config: FlowConfig
+  userId: String
+  pendingTransfer: FlowTransfer
+  template: Template
+  collaborators: [FlowCollaborator!]
+  role: String
+}
+
+type FlowCollaborator {
+  role: String!
+  email: String!
+}
+
+input FlowCollaboratorInput {
+  flowId: String!
+  email: String!
+  role: String!
+}
+
+input DeleteFlowCollaboratorInput {
+  flowId: String!
+  email: String!
+}
+
+input DeleteFlowConnectionInput {
+  flowId: String!
+  connectionId: String!
+  connectionType: String!
+}
+
+# Rate limiting config is omitted here e.g. maxQps
+type FlowConfig {
+  errorConfig: FlowErrorConfig
+  duplicateCount: Int
+  templateConfig: FlowTemplateConfig
+  attachments: [FlowAttachmentConfig]
+}
+
+type FlowErrorConfig {
+  notificationFrequency: NotificationFrequency!
+  notificationRecipients: [NotificationRecipients]!
+}
+
+type FlowTemplateConfig {
+  templateId: String!
+  formId: String
+  tileId: String
+}
+
+type FlowAttachmentConfig {
+  name: String!
+  displayedValue: String!
+  value: String!
+  size: Int!
+  updatedAt: String!
+}
+
+type SharedFlowConnection {
+  flowId: String!
+  connectionId: String!
+  connectionType: String!
+  appName: String!
+  appIconUrl: String!
+  addedBy: String!
+  connectionName: String!
+  isDeletable: Boolean!
+}
+
+type Execution {
+  id: String
+  testRun: Boolean
+  createdAt: String
+  updatedAt: String
+  status: String
+  flow: Flow
+  executionSteps: [ExecutionStep]
+  role: String
+}
+
+type BulkRetryExecutionsResult {
+  numFailedExecutions: Int!
+  allSuccessfullyRetried: Boolean!
+}
+
+type BulkRetryIterationsResult {
+  numFailedIterations: Int!
+  allSuccessfullyRetried: Boolean!
+}
+
+input DynamicActionInput {
+  stepId: String!
+  key: String!
+  parameters: JSONObject!
+}
+
+input CreateConnectionInput {
+  key: String!
+  formattedData: JSONObject!
+  flowId: String!
+}
+
+input GenerateAuthUrlInput {
+  id: String!
+  flowId: String!
+}
+
+input UpdateConnectionInput {
+  id: String!
+  formattedData: JSONObject!
+  flowId: String!
+}
+
+input ResetConnectionInput {
+  id: String!
+}
+
+input VerifyConnectionInput {
+  id: String!
+  flowId: String!
+}
+
+input DeleteConnectionInput {
+  id: String!
+}
+
+input RegisterConnectionInput {
+  connectionId: String!
+  flowId: String
+}
+
+input CreateFlowInput {
+  flowName: String!
+}
+
+input CreateTemplatedFlowInput {
+  templateId: String!
+}
+
+input UpdateFlowInput {
+  id: String!
+  name: String!
+  updatedAt: String!
+}
+
+input UpdateFlowStatusInput {
+  id: String!
+  active: Boolean!
+  updatedAt: String!
+}
+
+enum NotificationFrequency {
+  once_per_day
+  always
+}
+
+enum NotificationRecipients {
+  editor
+  viewer
+}
+
+input FlowAttachmentsConfigInput {
+  name: String!
+  displayedValue: String!
+  value: String!
+  size: Int!
+  updatedAt: String!
+}
+
+input UpdateFlowConfigInput {
+  id: String!
+  notificationFrequency: NotificationFrequency
+  notificationRecipients: [NotificationRecipients]
+  hasLoadedOnce: Boolean
+  attachments: [FlowAttachmentsConfigInput]
+}
+
+input ExecuteStepInput {
+  stepId: String!
+  testRunMetadata: JSONObject
+}
+
+input DeleteFlowInput {
+  id: String!
+}
+
+input DuplicateBranchInput {
+  flow: StepFlowInput
+  previousStep: PreviousStepInput
+  steps: [CreateStepInput]
+}
+
+input DuplicateFlowInput {
+  id: String!
+}
+
+input GeneratePresignedPostInput {
+  filename: String!
+  fileType: String!
+  size: Int!
+  updatedAt: String!
+  flow: StepFlowInput!
+}
+
+input CreateStepInput {
+  id: String
+  previousStepId: String
+  key: String
+  appKey: String
+  connection: StepConnectionInput
+  flow: StepFlowInput
+  parameters: JSONObject
+  previousStep: PreviousStepInput
+  config: StepConfigInput
+  # The if-then block the new step is being added after.
+  # IMPORTANT: presence triggers a server-side lazy upgrade / marker pin.
+  previousBlockId: ID
+}
+
+input StepApprovalConfigInput {
+  branch: String!
+  stepId: String!
+}
+
+input StepTemplateConfigInput {
+  customTemplate: String
+}
+
+input StepConfigInput {
+  stepName: String
+  approval: StepApprovalConfigInput
+  templateConfig: StepTemplateConfigInput
+  # System-owned marker: id of the last step (inclusive) inside a block
+  # (if-then V2 today, possibly for-each later). Only the if-then initializer
+  # writes it, via updateStep.
+  endStepId: String
+}
+
+input UpdateStepInput {
+  id: String
+  previousStepId: String
+  key: String
+  appKey: String
+  connection: StepConnectionInput
+  flow: StepFlowInput
+  parameters: JSONObject
+  previousStep: PreviousStepInput
+  status: String
+  config: StepConfigInput
+}
+
+input StepPositionInput {
+  id: String!
+  position: Int!
+  type: StepEnumType!
+  config: StepConfigInput
+}
+
+input UpdateStepPositionsInput {
+  stepPositions: [StepPositionInput!]!
+  flow: StepFlowInput!
+}
+
+input DeleteStepInput {
+  ids: [String!]!
+  flow: StepFlowInput!
+}
+
+input RequestOtpInput {
+  email: String!
+}
+
+input VerifyOtpInput {
+  email: String!
+  otp: String!
+}
+
+input RetryExecutionStepInput {
+  executionStepId: String!
+}
+
+input RetryPartialStepInput {
+  executionStepId: String!
+}
+
+input BulkRetryExecutionsInput {
+  flowId: String!
+  executionIds: [String!]
+}
+
+input BulkRetryIterationsInput {
+  executionId: String!
+}
+
+"""
+The `JSONObject` scalar type represents JSON objects as specified by [ECMA-404](http://www.ecma-international.org/publications/files/ECMA-ST/ECMA-404.pdf).
+"""
+scalar JSONObject
+scalar JSONPrimitive
+scalar Any
+
+input PreviousStepInput {
+  id: String
+}
+
+type PresignedPost {
+  url: String!
+  fields: JSONObject!
+}
+
+type PresignedPostObject {
+  presignedPost: PresignedPost!
+  s3Id: String!
+}
+
+type ReconnectionStep {
+  type: String
+  name: String
+  arguments: [ReconnectionStepArgument]
+}
+
+type ReconnectionStepArgument {
+  name: String
+  value: String
+  type: ArgumentEnumType
+  properties: [ReconnectionStepProperty]
+}
+
+type ReconnectionStepProperty {
+  name: String
+  value: String
+}
+
+type Step {
+  id: String
+  previousStepId: String
+  key: String
+  appKey: String
+  iconUrl: String
+  webhookUrl: String
+  type: StepEnumType
+  parameters: JSONObject
+  connection: Connection
+  flow: Flow
+  position: Int
+  status: String
+  executionSteps: [ExecutionStep]
+  config: StepConfig
+  createdAt: String
+  flowId: String
+}
+
+type StepConfig {
+  templateConfig: StepTemplateConfig
+  stepName: String
+  approval: StepApprovalConfig
+  endStepId: String
+}
+
+type StepTemplateConfig {
+  appEventKey: String
+  customTemplate: String
+}
+
+type StepApprovalConfig {
+  branch: String!
+  stepId: String!
+}
+
+input StepConnectionInput {
+  id: String
+}
+
+enum StepEnumType {
+  trigger
+  action
+}
+
+input StepFlowInput {
+  id: String
+  updatedAt: String
+}
+
+input StepInput {
+  id: String
+  previousStepId: String
+  key: String
+  appKey: String
+  connection: StepConnectionInput
+  flow: StepFlowInput
+  parameters: JSONObject
+  previousStep: PreviousStepInput
+  type: StepEnumType
+  config: StepConfigInput
+  position: Int
+}
+
+type Trigger {
+  name: String
+  key: String
+  description: String
+  pollInterval: Int
+  type: String
+  setupMessage: SetupMessage
+  webhookTriggerInstructions: TriggerInstructions
+  substeps: [TriggerSubstep]
+  isNew: Boolean
+  noAuthRequired: Boolean
+}
+
+type TriggerInstructions {
+  beforeUrlMsg: String
+  afterUrlMsg: String
+  hideWebhookUrl: Boolean
+  errorMsg: String
+}
+
+type StepTransferDetails {
+  position: Int!
+  appName: String!
+  connectionName: String
+  instructions: String
+}
+
+type TriggerSubstep {
+  key: String
+  name: String
+  arguments: [TriggerSubstepArgument]
+}
+
+type TriggerSubstepArgument {
+  label: String
+  key: String
+  type: String
+  description: String
+  required: Boolean
+  variables: Boolean
+  variableTypes: [String]
+  allowArbitrary: Boolean
+  placeholder: String
+  source: TriggerSubstepArgumentSource
+  showOptionValue: Boolean
+  options: [ArgumentOption]
+  value: JSONObject
+  hiddenIf: FieldVisibilityCondition
+
+  # Only for multirow
+  subFields: [TriggerSubstepArgument]
+}
+
+type TriggerSubstepArgumentSource {
+  type: String
+  name: String
+  arguments: [TriggerSubstepArgumentSourceArgument]
+}
+
+type ArgumentOption {
+  label: String
+  description: String
+  value: JSONObject
+}
+
+type TriggerSubstepArgumentSourceArgument {
+  name: String
+  value: String
+}
+
+type TestConnectionResult {
+  connectionVerified: Boolean!
+  registrationVerified: Boolean
+  message: String
+}
+
+type User {
+  id: String
+  email: String
+  createdAt: String
+  updatedAt: String
+}
+
+type PageInfo {
+  currentPage: Int!
+  totalCount: Int!
+}
+
+type ExecutionEdge {
+  node: Execution
+}
+
+type ExecutionStepEdge {
+  node: ExecutionStep
+}
+
+type PaginatedExecutions {
+  edges: [ExecutionEdge]!
+  pageInfo: PageInfo!
+}
+
+type PaginatedExecutionSteps {
+  edges: [ExecutionStepEdge]!
+  pageInfo: PageInfo!
+}
+
+type DuplicateBranchResult {
+  flow: Flow
+  steps: [Step]
+}
+
+enum DatabaseType {
+  pg
+  ddb
+}
+
+# Tiles types
+input CreateTableInput {
+  name: String!
+  isBlank: Boolean!
+  flowId: String
+}
+
+input TableColumnConfigInput {
+  width: Int
+}
+
+input TableColumnMetadataInput {
+  id: ID!
+  name: String
+  position: Int
+  config: TableColumnConfigInput
+}
+
+input UpdateTableInput {
+  id: ID!
+  name: String
+  modifiedColumns: [TableColumnMetadataInput!]
+  addedColumns: [String!]
+  deletedColumns: [ID!]
+}
+
+input DeleteTableInput {
+  id: ID!
+}
+
+type TableColumnConfig {
+  width: Int
+}
+
+type TableColumnMetadata {
+  id: ID!
+  name: String!
+  position: Int!
+  config: TableColumnConfig!
+}
+
+type TableCollaborator {
+  email: String!
+  role: String!
+}
+
+input TableCollaboratorInput {
+  tableId: ID!
+  email: String!
+  role: String!
+}
+
+input DeleteTableCollaboratorInput {
+  tableId: ID!
+  email: String!
+}
+
+type TableMetadata {
+  id: ID!
+  databaseType: DatabaseType!
+  name: String!
+  columns: [TableColumnMetadata!]
+  lastAccessedAt: String!
+  viewOnlyKey: String
+  collaborators: [TableCollaborator!]
+  isPasswordProtected: Boolean!
+  role: String
+}
+
+type TableMetadataEdge {
+  node: TableMetadata!
+}
+
+type PaginatedTables {
+  edges: [TableMetadataEdge!]!
+  pageInfo: PageInfo!
+}
+
+type GetTableRowsResult {
+  rows: Any!
+  columnIds: [String!]!
+  stringifiedCursor: String
+}
+
+input SetTableViewPasswordInput {
+  tableId: ID!
+  password: String!
+}
+
+input VerifyTableViewPasswordInput {
+  tableId: ID!
+  password: String!
+}
+
+# End Tiles types
+
+# Start Tiles row types
+input CreateTableRowInput {
+  tableId: ID!
+  data: JSONObject!
+}
+
+input CreateTableRowsInput {
+  tableId: ID!
+  dataArray: Any!
+}
+
+input UpdateTableRowInput {
+  tableId: ID!
+  rowId: ID!
+  data: JSONObject!
+}
+
+input DeleteTableRowsInput {
+  tableId: ID!
+  rowIds: [ID!]!
+}
+# End Tiles row types
+
+type AppHealth {
+  version: String!
+  nodeVersion: String!
+}
+
+type Stats {
+  userCount: Int!
+  executionCount: Int!
+}
+
+# Start of SGID types
+
+type SgidPublicOfficerEmployment {
+  workEmail: String
+  agencyName: String
+  departmentName: String
+  employmentType: String
+  employmentTitle: String
+}
+
+input OidcLoginInput {
+  authCode: String!
+  nonce: String!
+  verifier: String!
+}
+
+type LoginWithSgidResult {
+  publicOfficerEmployments: [SgidPublicOfficerEmployment!]!
+}
+
+input LoginWithSelectedSgidInput {
+  workEmail: String!
+}
+
+type LoginWithSelectedSgidResult {
+  success: Boolean!
+}
+
+type LogoutResult {
+  isSso: Boolean
+}
+
+# End of SGID types
+# Start of flow transfers types
+
+type FlowTransfer {
+  id: ID!
+  flowId: ID!
+  oldOwnerId: ID!
+  newOwnerId: ID!
+  status: String!
+  oldOwner: User!
+  newOwner: User!
+  flow: Flow!
+}
+
+input CreateFlowTransferInput {
+  flowId: String!
+  newOwnerEmail: String!
+}
+
+enum FlowTransferStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+input UpdateFlowTransferStatusInput {
+  id: String!
+  status: FlowTransferStatus!
+}
+
+# End of flow transfers types
+
+# Start of template types
+
+type Template {
+  id: String!
+  name: String!
+  description: String!
+  steps: [TemplateStep!]!
+  iconName: String # demo templates have no icon
+  tags: [TemplateTagType!]
+  demoVideoDetails: DemoVideoDetails
+}
+
+type TemplateStep {
+  position: Int! # primary key, no need id for now
+  appKey: String
+  eventKey: String
+  sampleUrl: String # specific to template e.g. form or tile link
+  sampleUrlDescription: String # differs for each step e.g. view a sample form
+  parameters: JSONObject
+}
+
+enum TemplateTagType {
+  demo
+  empty # for empty flows state
+  new
+}
+
+# End of template types
+
+# Start of admin types
+
+input PauseGroupInput {
+  groupId: String!
+  appKey: String!
+}
+
+input ResumeGroupInput {
+  groupId: String!
+  appKey: String!
+}
+
+input SetGroupConcurrencyInput {
+  groupId: String!
+  appKey: String!
+  concurrency: Int
+}
+
+# End of admin types
+
+schema {
+  query: Query
+  mutation: Mutation
+}

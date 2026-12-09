@@ -1,0 +1,69 @@
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { Box, CloseButton } from '@chakra-ui/react'
+
+import { BANNER_TEXT_FLAG } from '@/config/flags'
+import { LaunchDarklyContext } from '@/contexts/LaunchDarkly'
+import { getItemForSession, setItemForSession } from '@/helpers/storage'
+
+const EMPTY_BANNER_MESSAGE = ''
+const SESSION_STORAGE_HIDE_BANNER_KEY = 'hide-banner'
+
+const SiteWideBanner = (): JSX.Element | null => {
+  const [bannerMessage, setBannerMessage] = useState(EMPTY_BANNER_MESSAGE)
+  const { getFlagValue } = useContext(LaunchDarklyContext)
+
+  const closeBanner = useCallback(() => {
+    setBannerMessage(EMPTY_BANNER_MESSAGE)
+    setItemForSession(SESSION_STORAGE_HIDE_BANNER_KEY, bannerMessage)
+  }, [bannerMessage])
+
+  // check for feature flag (takes time to load) to display banner
+  useEffect(() => {
+    // message needs to be fetched everytime the page is re-rendered
+    const message = getFlagValue(BANNER_TEXT_FLAG, '')
+    const bannerMessageStored = getItemForSession(
+      SESSION_STORAGE_HIDE_BANNER_KEY,
+    )
+    if (message !== bannerMessageStored) {
+      setBannerMessage(message)
+    } else {
+      setBannerMessage(EMPTY_BANNER_MESSAGE)
+    }
+  }, [getFlagValue])
+
+  if (bannerMessage === EMPTY_BANNER_MESSAGE) {
+    return null
+  }
+  return (
+    <Box
+      maxW="100vw"
+      p="0.5rem 3rem"
+      textAlign="center"
+      bg="primary.700"
+      color="white"
+      display="flex"
+      justifyContent="center"
+      alignItems="center"
+      position="relative"
+      sx={{
+        a: {
+          color: 'white',
+          marginX: '4px',
+          textDecoration: 'underline',
+        },
+      }}
+    >
+      {bannerMessage}
+      <CloseButton
+        cursor="pointer"
+        position="absolute"
+        variant="ghost"
+        size="sm"
+        onClick={closeBanner}
+        right="1rem"
+      />
+    </Box>
+  )
+}
+
+export default SiteWideBanner

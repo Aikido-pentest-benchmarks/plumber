@@ -1,0 +1,30 @@
+import { IJSONObject, IStepError } from '@plumber/types'
+
+import HttpError from './http'
+
+//
+// Some generic solutions for common errors
+//
+export enum GenericSolution {
+  ReconfigureInvalidField = 'Reconfigure the invalid field and try again. Error could also result from the variables used in the field.',
+  MalformedConnectionData = 'Please reconnect and try again.',
+}
+
+export default class StepError extends Error {
+  constructor(
+    name: string,
+    solution: string,
+    error?: HttpError,
+    extraProperties?: Record<string, unknown>,
+  ) {
+    const stepError: IStepError = {
+      name,
+      solution,
+      details: error?.details as IJSONObject,
+      ...extraProperties,
+    }
+    const computedMessage = JSON.stringify(stepError)
+    super(computedMessage, { cause: error })
+    this.name = this.constructor.name
+  }
+}

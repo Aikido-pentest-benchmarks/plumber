@@ -1,0 +1,166 @@
+import { IGlobalVariable, IRawTrigger } from '@plumber/types'
+
+import { RelatedQueryBuilder } from 'objection'
+import { z } from 'zod'
+
+import StepError from '@/errors/step'
+import logger from '@/helpers/logger'
+import ExecutionStep from '@/models/execution-step'
+
+import getDataOutMetadata from '../../common/get-data-out-metadata'
+import { getFormDetailsFromGlobalVariable } from '../../common/webhook-settings'
+
+import { createMrfSteps } from './create-mrf-steps'
+import { fetchFormSchema } from './fetch-form-schema'
+import getMockData from './get-mock-data'
+import { parseWorkflowData } from './get-workflow-data'
+import { removeMrfSteps } from './remove-mrf-steps'
+
+const formsgTestRunMetadataSchema = z
+  .object({
+    preferMock: z.boolean().optional(),
+  })
+  .default({ preferMock: false })
+
+export const NricFilter = {
+  None: 'none',
+  Remove: 'remove',
+  Mask: 'mask',
+  Hash: 'hash',
+}
+
+const trigger: IRawTrigger = {
+  name: 'New form response',
+  key: 'newSubmission',
+  type: 'webhook',
+  description: 'This workflow starts when a new form response is received',
+  webhookTriggerInstructions: {
+    hideWebhookUrl: true,
+    errorMsg:
+      'Make a new submission to the form you connected and test the step again.',
+  },
+  arguments: [
+    {
+      label: 'NRIC Filter',
+      key: 'nricFilter',
+      type: 'dropdown' as const,
+      description: 'Choose how to handle NRIC/FINs',
+      required: false,
+      variables: false,
+      value: NricFilter.None,
+      options: [
+        {
+          label: 'Do nothing',
+          value: NricFilter.None,
+        },
+        {
+          label: 'Remove NRICs',
+          value: NricFilter.Remove,
+        },
+        {
+          label: 'Mask NRICs, e.g. S1234567A → xxxxx567A',
+          value: NricFilter.Mask,
+        },
+        {
+          label:
+            'Hash NRICs, e.g. S1234567A → 5f4dcc3b5aa765d61d8327deb882cf99',
+          value: NricFilter.Hash,
+        },
+      ],
+      showOptionValue: false,
+    },
+  ],
+
+  getDataOutMetadata,
+
+  async testRun($: IGlobalVariable, testRunMetadata?: { preferMock: boolean }) {
+    if (!$.auth.data) {
+      throw new StepError(
+        'Missing FormSG connection',
+        'Click on choose connection and set up your form credentials.',
+      )
+    }
+
+    const testRunMetadataRes =
+      formsgTestRunMetadataSchema.safeParse(testRunMetadata)
+    if (!testRunMetadataRes.success) {
+      throw new StepError(
+        'Something went wrong',
+        'Invalid test run metadata. Please refresh and try again.',
+      )
+    }
+
+    // data out should never be empty after test step is pressed once: either mock or actual data
+    const { formId } = getFormDetailsFromGlobalVariable($)
+    // We use last actual submission test execution step execution step
+    const lastSubmittedTestExecutionStep = await $.getLastExecutionStep({
+      testRunOnly: true,
+      additionalFilter: (qb: RelatedQueryBuilder<ExecutionStep>) =>
+        qb.andWhereRaw("(metadata->>'isMock')::boolean IS DISTINCT FROM true"),
+    })
+
+    const hasNoPastSubmission =
+      !lastSubmittedTestExecutionStep ||
+      lastSubmittedTestExecutionStep?.dataOut?.formId !== formId
+
+    const shouldUseMockData =
+      hasNoPastSubmission || testRunMetadataRes.data.preferMock
+
+    const formSchema = await fetchFormSchema($, formId)
+
+    if (
+      formSchema.form.responseMode === 'multirespondent' &&
+      // if the workflow is not set up, we treat it as a single respondent form
+      formSchema.form.workflow?.length > 0
+    ) {
+      // Create MRF steps for multirespondent forms
+      const mrfWorkflowData = await parseWorkflowData($, formSchema)
+      try {
+        await createMrfSteps($, mrfWorkflowData)
+      } catch (error) {
+        logger.error('Error syncing MRF steps', error)
+        throw new StepError(
+          'Error syncing MRF steps',
+          'This should not happen, please contact support.',
+        )
+      }
+    } else {
+      // remove mrf object from parameters and remove mrf steps (if any)
+      try {
+        await removeMrfSteps($.flow.id)
+      } catch {
+        throw new StepError(
+          'Error removing MRF steps',
+          'This should not happen, please contact support.',
+        )
+      }
+    }
+
+    // if test with mock data is selected OR no past submission exists
+    // we use mock data
+    const testData = shouldUseMockData
+      ? await getMockData($, formSchema)
+      : lastSubmittedTestExecutionStep?.dataOut
+
+    // If for some reason the submission time is not available, use the createdAt time
+    const lastFormSubmissionTime =
+      (lastSubmittedTestExecutionStep?.dataOut?.submissionTime as string) ??
+      lastSubmittedTestExecutionStep?.createdAt
+
+    const lastTestSubmissionDate = lastFormSubmissionTime
+      ? new Date(lastFormSubmissionTime).toISOString()
+      : undefined
+
+    // if different or no form is detected, use mock data
+    await $.pushTriggerItem({
+      raw: testData,
+      meta: {
+        internalId: '',
+        isMock: shouldUseMockData,
+        lastTestSubmissionDate,
+      },
+    })
+  },
+}
+
+export default trigger

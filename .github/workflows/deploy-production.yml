@@ -1,0 +1,29 @@
+name: Deploy to prod
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - production
+
+jobs:
+  deploy:
+    name: Deploy
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: 'prod'
+      aws-account-id: '964715690079'
+      cicd-role: 'arn:aws:iam::964715690079:role/plumber-prod-github-oidc-role'
+      ecr-repository: 'plumber-prod'
+      ecs-cluster-name: 'plumber-prod-ecs'
+      ecs-service-name: 'plumber-prod-ecs-service'
+      codedeploy-application: 'plumber-prod-ecs-app'
+      codedeploy-deployment-group: 'plumber-prod-ecs-dg'
+      release-version: ${{ github.sha }}
+    secrets:
+      NPM_TASKFORCESH_TOKEN: ${{ secrets.NPM_TASKFORCESH_TOKEN }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}

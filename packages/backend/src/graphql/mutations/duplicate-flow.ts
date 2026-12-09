@@ -1,0 +1,113 @@
+import { isEmpty } from 'lodash'
+
+import { remapEndStepIdsOnDuplicateFlow } from '@/apps/toolbox/common/validate-end-step'
+import { getStepVersion } from '@/helpers/get-step-version'
+import logger from '@/helpers/logger'
+import { updateStepVariables } from '@/helpers/update-duplicated-steps'
+import Flow from '@/models/flow'
+
+import { MutationResolvers } from '../__generated__/types.generated'
+
+// transaction does 2 things: update duplicate count for flow + duplicate flow + steps
+const duplicateFlow: MutationResolvers['duplicateFlow'] = async (
+  _parent,
+  params,
+  context,
+) => {
+  const oldFlowId = params.input.id
+  const flow = await context.currentUser
+    .$relatedQuery('flows')
+    .withGraphJoined('[steps.[connection]]')
+    .orderBy('steps.position', 'asc')
+    .findOne({ 'flows.id': oldFlowId })
+    .throwIfNotFound()
+
+  return await Flow.transaction(async (trx) => {
+    const prevConfig = { ...flow.config }
+    // update duplicate count for the original flow
+    await flow.$query(trx).patch({
+      config: {
+        ...prevConfig,
+        duplicateCount: flow.config?.duplicateCount
+          ? flow.config.duplicateCount + 1
+          : 1,
+      },
+    })
+
+    // duplicate the flow with the previous config (only keep notification frequency)
+    delete prevConfig['duplicateCount']
+    delete prevConfig['templateConfig']
+    delete prevConfig['attachments']
+    delete prevConfig['errorConfig']
+    delete prevConfig['maxQps']
+    delete prevConfig['isForceClogged']
+
+    const duplicatedFlow = await context.currentUser
+      .$relatedQuery('flows', trx)
+      .insert({
+        name: `[COPY] ${flow.name}`,
+        active: false,
+        config: !isEmpty(prevConfig) ? prevConfig : undefined,
+      })
+
+    // duplicate the steps and the variables
+    const oldToNewStepIdsMap: Record<string, string> = {}
+    for (const oldStep of flow.steps) {
+      // NOTE: should not duplicate connections that are shared
+      // userId is null in connections if the connection was shared in a Pipe
+      // and the pipe was subsequently transferred to another user
+      const shouldDuplicateConnection = oldStep.connection?.userId != null
+
+      const prevStepConfig = {
+        ...oldStep.config,
+        ...(oldStep.config?.approval && {
+          approval: {
+            ...oldStep.config.approval,
+            stepId: oldToNewStepIdsMap[oldStep.config.approval.stepId],
+          },
+        }),
+      }
+
+      delete prevStepConfig['templateConfig']
+      delete prevStepConfig['adminOverride']
+
+      const duplicatedStep = await duplicatedFlow
+        .$relatedQuery('steps', trx)
+        .insert({
+          key: oldStep.key,
+          appKey: oldStep.appKey,
+          type: oldStep.type,
+          connectionId: shouldDuplicateConnection ? oldStep.connectionId : null,
+          connection: shouldDuplicateConnection ? oldStep.connection : null,
+          position: oldStep.position,
+          parameters: updateStepVariables(
+            oldStep.parameters,
+            oldToNewStepIdsMap,
+          ),
+          config: !isEmpty(prevStepConfig) ? prevStepConfig : undefined,
+          version: getStepVersion(oldStep.appKey, oldStep.key),
+        })
+      oldToNewStepIdsMap[oldStep.id] = duplicatedStep.id // update map after duplicating step
+    }
+
+    // endStepId is a forward reference, so remap it once every step has a copy.
+    await remapEndStepIdsOnDuplicateFlow({
+      trx,
+      originalFlowId: oldFlowId,
+      duplicatedFlowId: duplicatedFlow.id,
+      sourceSteps: flow.steps,
+      oldToNewStepIds: oldToNewStepIdsMap,
+    })
+
+    logger.info('Duplicate flow details', {
+      event: 'duplicate-flow-request',
+      originalFlow: oldFlowId,
+      duplicatedFlow: duplicatedFlow.id,
+      stepsMapping: oldToNewStepIdsMap,
+    })
+
+    return duplicatedFlow
+  })
+}
+
+export default duplicateFlow

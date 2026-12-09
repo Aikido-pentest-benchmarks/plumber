@@ -1,0 +1,96 @@
+services:
+  postgres:
+    image: postgres:14-alpine
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=plumber_dev
+    ports:
+      - 5432:5432
+    volumes:
+      - plumber-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  tiles-postgres:
+    image: postgres:16.6-bookworm
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=plumber_tiles_dev
+    ports:
+      - 5431:5432
+    volumes:
+      - plumber-tiles-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  redis:
+    image: redis:6.2.0-alpine
+    ports:
+      - 6379:6379
+    volumes:
+      - plumber-redis:/var/lib/redis/
+  tunnel:
+    image: cloudflare/cloudflared
+    restart: unless-stopped
+    command: tunnel run --protocol http2
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TOKEN}
+  minio:
+    image: 'minio/minio:RELEASE.2025-09-07T16-13-09Z'
+    user: '0:0'
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    environment:
+      - MINIO_ROOT_USER=minio-username
+      - MINIO_ROOT_PASSWORD=minio-password
+      - MINIO_SITE_REGION=ap-southeast-1
+    volumes:
+      - plumber-minio:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ['CMD', 'curl', '-I', 'http://minio:9000/minio/health/live']
+      interval: 1s
+      retries: 5
+  create-minio-buckets:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    volumes:
+      - ../frontend/src/assets/plumber-logo.jpg:/assets/plumber-logo.jpg
+    depends_on:
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    entrypoint: >
+      /bin/bash -c "
+      mc alias set plumber-minio http://minio:9000 minio-username minio-password &&
+      mc alias set local http://minio:9000 minio-username minio-password &&
+      mc mb --ignore-existing plumber-minio/plumber-development-common-bucket &&
+      mc mb --ignore-existing plumber-minio/plumber-development-archive-bucket &&
+      echo 'buckets created' &&
+      mc put /assets/plumber-logo.jpg local/plumber-development-common-bucket/mock/plumber-logo.jpg &&
+      echo 'logo uploaded to bucket'
+      "
+  dynamodb:
+    image: amazon/dynamodb-local
+    ports:
+      - '8000:8000'
+    user: root
+    environment:
+      REGION: 'ap-southeast-1'
+    volumes:
+      - plumber-dynamodb:/home/dynamodblocal/data
+    command: '-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data'
+
+volumes:
+  plumber-postgres:
+  plumber-redis:
+  plumber-minio:
+  plumber-dynamodb:
+  plumber-tiles-postgres:

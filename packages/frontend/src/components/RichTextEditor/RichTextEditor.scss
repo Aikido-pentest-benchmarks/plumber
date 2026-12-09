@@ -1,0 +1,395 @@
+.ProseMirror {
+  padding: 0.5rem 14px;
+  max-height: 20em;
+
+  > * + * {
+    margin-top: 0.75em;
+  }
+
+  ul,
+  ol {
+    padding: 0 1rem;
+  }
+
+  h1 {
+    font-size: 28px;
+    line-height: 42px;
+    letter-spacing: 0.25px;
+    font-weight: bold;
+    margin: 32px 0;
+  }
+
+  h2 {
+    font-size: 24.5px;
+    line-height: 35px;
+    font-weight: bold;
+    margin: 24px 0;
+  }
+
+  h3 {
+    font-size: 23px;
+    line-height: 32px;
+    font-weight: bold;
+    margin: 24px 0;
+  }
+
+  h4 {
+    font-size: 21px;
+    line-height: 28px;
+    font-weight: 500;
+    margin: 24px 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p {
+    margin-block-start: 0;
+    margin-block-end: 0;
+  }
+
+  a {
+    color: #15c;
+    text-decoration: underline;
+  }
+
+  code {
+    background-color: rgba(#616161, 0.1);
+    color: #616161;
+  }
+
+  pre {
+    background: #0d0d0d;
+    border-radius: 0.5rem;
+    color: #fff;
+    font-family: 'JetBrainsMono', monospace;
+    padding: 0.75rem 1rem;
+
+    code {
+      background: none;
+      color: inherit;
+      font-size: 0.8rem;
+      padding: 0;
+    }
+  }
+
+  mark {
+    background-color: #faf594;
+  }
+
+  img {
+    height: auto;
+    max-width: 100%;
+  }
+
+  hr {
+    margin: 1rem 0;
+  }
+
+  blockquote {
+    border-left: 2px solid rgba(#0d0d0d, 0.1);
+    padding-left: 1rem;
+  }
+
+  hr {
+    border: none;
+    border-top: 2px solid rgba(#0d0d0d, 0.1);
+    margin: 2rem 0;
+  }
+
+  ul[data-type='taskList'] {
+    list-style: none;
+    padding: 0;
+
+    li {
+      align-items: center;
+      display: flex;
+
+      > label {
+        flex: 0 0 auto;
+        margin-right: 0.5rem;
+        user-select: none;
+      }
+
+      > div {
+        flex: 1 1 auto;
+      }
+    }
+  }
+
+  table {
+    border-collapse: collapse;
+    margin: 0;
+    overflow: hidden;
+    table-layout: fixed;
+    width: 100%;
+
+    td,
+    th {
+      border: 1px solid #ced4da;
+      box-sizing: border-box;
+      min-width: 1em;
+      padding: 3px 5px;
+      position: relative;
+      vertical-align: top;
+
+      > * {
+        margin-bottom: 0;
+      }
+    }
+
+    th {
+      background-color: #f1f3f5;
+      font-weight: bold;
+      text-align: left;
+    }
+
+    // Override styles for TableVariablePill
+    &.table-variable-pill {
+      border-collapse: collapse;
+
+      td,
+      th {
+        border: none;
+        border-right: 1px solid var(--chakra-colors-gray-200);
+        border-bottom: 1px solid var(--chakra-colors-gray-200);
+        padding: 12px 16px;
+      }
+
+      // Remove right border from last column
+      td:last-child,
+      th:last-child {
+        border-right: none;
+      }
+
+      // Remove bottom border from last row
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      th {
+        background-color: var(--chakra-colors-gray-100);
+      }
+
+      tbody tr:nth-child(odd) {
+        background-color: white;
+      }
+
+      tbody tr:nth-child(even) {
+        background-color: var(--chakra-colors-gray-50);
+      }
+    }
+
+    .selectedCell:after {
+      background: rgba(200, 200, 255, 0.4);
+      content: '';
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+      position: absolute;
+      z-index: 2;
+    }
+
+    .column-resize-handle {
+      background-color: #adf;
+      bottom: -2px;
+      position: absolute;
+      right: -2px;
+      pointer-events: none;
+      top: 0;
+      width: 4px;
+    }
+
+    p {
+      margin: 0;
+    }
+    .chakra-badge .chakra-text {
+      margin-right: 4px;
+    }
+    span.variable {
+      color: red;
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  .node-variable.ProseMirror-selectednode .chakra-badge[data-content='filled'] {
+    box-shadow: 0 0 0 1px var(--chakra-colors-primary-600);
+  }
+
+  .node-variable.ProseMirror-selectednode .chakra-badge[data-content='empty'],
+  .node-tableVariable.ProseMirror-selectednode .chakra-badge[data-content='empty'] {
+    box-shadow: none;
+    background-color: var(--chakra-colors-primary-100);
+  }
+}
+
+.editor {
+  background-color: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.23);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: center;
+
+  &:focus-within {
+    border-color: var(--chakra-colors-primary-500);
+    box-shadow: 0 0 0 1px var(--chakra-colors-primary-500);
+  }
+
+  .tiptap p.is-editor-empty:first-child::before {
+    color: #adb5bd;
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
+
+  &__header {
+    align-items: center;
+    background: var(--chakra-colors-grey-50);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.23);
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    padding: 0.25rem;
+  }
+
+  &__content {
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  &__footer {
+    align-items: center;
+    border-top: 3px solid #0d0d0d;
+    color: #0d0d0d;
+    display: flex;
+    flex: 0 0 auto;
+    font-size: 12px;
+    flex-wrap: wrap;
+    font-weight: 600;
+    justify-content: space-between;
+    padding: 0.25rem 0.75rem;
+    white-space: nowrap;
+  }
+
+  &__name {
+    button {
+      background: none;
+      border: none;
+      border-radius: 0.4rem;
+      color: #0d0d0d;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0.25rem 0.5rem;
+
+      &:hover {
+        background-color: #0d0d0d;
+        color: #fff;
+      }
+    }
+  }
+
+  .image-resizer {
+    display: inline-flex;
+    position: relative;
+    flex-grow: 0;
+    .resize-trigger {
+      position: absolute;
+      right: -6px;
+      bottom: -9px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      color: #3259a5;
+    }
+    &:hover .resize-trigger {
+      opacity: 1;
+    }
+  }
+}
+
+.editor--borderless {
+  border: none;
+  border-radius: 0;
+  height: 100%;
+  justify-content: flex-start;
+
+  &:focus-within {
+    border: none;
+    box-shadow: none;
+  }
+
+  .editor__content {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: stretch;
+  }
+
+  .editor__content > .tiptap {
+    flex: 1 1 auto;
+    min-height: 9rem;
+  }
+
+  .editor__content > .tiptap.ProseMirror {
+    height: 100%;
+    max-height: 20em;
+  }
+
+  .editor__content .ProseMirror {
+    min-height: 9rem !important;
+  }
+}
+
+.editor-with-presets__trigger {
+  height: 100%;
+}
+
+// Single-line inputs (e.g. multirow-multicol) must not fill the FormControl.
+// `height: 100%` would grow the field to include the label on mobile.
+.editor.editor--single-line {
+  height: auto;
+  flex: none;
+}
+
+.single-line-editor {
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  // NOTE: below is to make sure the scrollbar adopts the editor's border radius
+  border-radius: inherit;
+  mask-image: linear-gradient(to right, black 100%, black 100%);
+  -webkit-mask-image: linear-gradient(to right, black 100%, black 100%);
+  min-height: 2.625rem;
+
+  // NOTE: forcefully hide the scrollbar so that it does not
+  // cause misalignment with the height of the multirow
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  .editor__content {
+    min-width: min-content;
+  }
+
+  .ProseMirror {
+    width: 100%;
+    white-space: nowrap;
+  }
+}

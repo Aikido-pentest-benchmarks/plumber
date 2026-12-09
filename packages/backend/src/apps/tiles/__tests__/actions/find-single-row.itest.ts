@@ -1,0 +1,195 @@
+import { IGlobalVariable } from '@plumber/types'
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import StepError from '@/errors/step'
+import {
+  generateMockContext,
+  generateMockTable,
+  generateMockTableColumns,
+  generateMockTableRowData,
+} from '@/graphql/__tests__/mutations/tiles/table.mock'
+import TableColumnMetadata from '@/models/table-column-metadata'
+import TableMetadata from '@/models/table-metadata'
+import * as ddbTableRowFunctions from '@/models/tiles/dynamodb/table-row/functions'
+import { getTableOperations } from '@/models/tiles/factory'
+import * as pgTableRowFunctions from '@/models/tiles/pg/table-row-functions'
+import { DatabaseType, TableRowFilter } from '@/models/tiles/types'
+import User from '@/models/user'
+import Context from '@/types/express/context'
+
+import tiles from '../..'
+import findSingleRowAction from '../../actions/find-single-row'
+
+const mocks = vi.hoisted(() => ({
+  stepQueryResult: vi.fn().mockResolvedValue({
+    config: {
+      adminOverride: {
+        tileScanLimit: 100,
+      },
+    },
+  }),
+}))
+
+vi.mock('@/models/step', () => ({
+  default: {
+    query: vi.fn().mockReturnThis(),
+    findById: vi.fn().mockReturnThis(),
+    throwIfNotFound: mocks.stepQueryResult,
+  },
+}))
+
+describe.each([['ddb'], ['pg']])(
+  'tiles find single row action: %s',
+  (databaseType: DatabaseType) => {
+    let context: Context
+    let dummyTable: TableMetadata
+    let dummyColumnIds: string[]
+    let editor: User
+    let viewer: User
+    let $: IGlobalVariable
+
+    beforeEach(async () => {
+      context = await generateMockContext()
+
+      const mockTable = await generateMockTable({
+        userId: context.currentUser.id,
+        databaseType,
+      })
+      dummyTable = mockTable.table
+      editor = mockTable.editor
+      viewer = mockTable.viewer
+
+      dummyColumnIds = await generateMockTableColumns({
+        tableId: dummyTable.id,
+        numColumns: 5,
+        databaseType,
+      })
+
+      const originalData = generateMockTableRowData({
+        columnIds: dummyColumnIds,
+      })
+
+      const tableOperations = getTableOperations(databaseType)
+      await tableOperations.createTableRow({
+        tableId: dummyTable.id,
+        data: originalData,
+      })
+
+      $ = {
+        user: context.currentUser,
+        flow: {
+          id: '123',
+          userId: context.currentUser.id,
+        },
+        step: {
+          id: '456',
+          appKey: tiles.name,
+          key: findSingleRowAction.key,
+          position: 2,
+          parameters: {
+            tableId: dummyTable.id,
+            filters: [
+              {
+                columnId: dummyColumnIds[0],
+                operator: 'equals',
+                value: originalData[dummyColumnIds[0]],
+              },
+            ] as TableRowFilter[],
+          },
+        },
+        app: {
+          name: tiles.name,
+        },
+        setActionItem: vi.fn(),
+      } as unknown as IGlobalVariable
+    })
+
+    it('should allow owners to find single row', async () => {
+      await expect(findSingleRowAction.run($)).resolves.toBeUndefined()
+      expect($.setActionItem).toBeCalled()
+    })
+
+    it('should return an empty columns if no rows are found', async () => {
+      const filters = $.step.parameters.filters as TableRowFilter[]
+      filters[0].value = 'not a valid value'
+      await expect(findSingleRowAction.run($)).resolves.toBeUndefined()
+      const emptyRow = dummyColumnIds.reduce((acc, c) => {
+        acc[c] = ''
+        return acc
+      }, {} as Record<string, string>)
+      expect($.setActionItem).toBeCalledWith({
+        raw: {
+          rowsFound: 0,
+          rowId: ' ',
+          row: emptyRow,
+        },
+      })
+    })
+
+    it('should allow editors to find single row', async () => {
+      $.user = editor
+      await expect(findSingleRowAction.run($)).resolves.toBeUndefined()
+      expect($.setActionItem).toBeCalled()
+    })
+
+    it('should not allow viewers to find single row', async () => {
+      $.user = viewer
+      await expect(findSingleRowAction.run($)).rejects.toThrow(StepError)
+    })
+
+    it('should throw correct error if Tile deleted', async () => {
+      $.user = editor
+      await TableMetadata.query()
+        .patch({
+          deletedAt: new Date().toISOString(),
+        })
+        .where({ id: $.step.parameters.tableId })
+      await TableColumnMetadata.query()
+        .patch({
+          deletedAt: new Date().toISOString(),
+        })
+        .where({ table_id: $.step.parameters.tableId })
+      await expect(findSingleRowAction.run($)).rejects.toThrow(StepError)
+    })
+
+    it('should call getTableRows with scan limit if exists in step config', async () => {
+      const getTableRowsSpy = vi
+        .spyOn(
+          databaseType === 'ddb' ? ddbTableRowFunctions : pgTableRowFunctions,
+          'getTableRows',
+        )
+        .mockResolvedValueOnce({
+          rows: [],
+          stringifiedCursor: undefined,
+        })
+      await findSingleRowAction.run($)
+      expect(getTableRowsSpy).toHaveBeenCalledWith({
+        tableId: $.step.parameters.tableId,
+        filters: $.step.parameters.filters,
+        scanLimit: 100,
+        order: 'asc',
+      })
+    })
+
+    it('should call getTableRows with scan limit and order', async () => {
+      const getTableRowsSpy = vi
+        .spyOn(
+          databaseType === 'ddb' ? ddbTableRowFunctions : pgTableRowFunctions,
+          'getTableRows',
+        )
+        .mockResolvedValueOnce({
+          rows: [],
+          stringifiedCursor: undefined,
+        })
+      $.step.parameters.returnLastRow = true
+      await findSingleRowAction.run($)
+      expect(getTableRowsSpy).toHaveBeenCalledWith({
+        tableId: $.step.parameters.tableId,
+        filters: $.step.parameters.filters,
+        scanLimit: 100,
+        order: 'desc',
+      })
+    })
+  },
+)

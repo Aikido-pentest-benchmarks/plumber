@@ -1,0 +1,806 @@
+import {
+  IDataOutMetadata,
+  IDataOutMetadatum,
+  IExecutionStep,
+  IGlobalVariable,
+  IJSONObject,
+} from '@plumber/types'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import apps from '@/apps'
+
+import { ADDRESS_LABELS } from '../../common/constants'
+import { FormSchema, ParsedMrfWorkflowStep } from '../../common/types'
+import trigger from '../../triggers/new-submission'
+
+const pushTriggerItemMock = vi.fn()
+const getLastExecutionStepMock = vi.fn()
+
+const mockFormSchema: FormSchema = {
+  form: {
+    responseMode: 'storage',
+    publicKey: 'public_key',
+    _id: 'form-id',
+    title: 'form-title',
+    status: 'form-status',
+    form_fields: [],
+    authType: 'none',
+    isSubmitterIdCollectionEnabled: true,
+    payments_field: undefined,
+  },
+}
+
+const mocks = vi.hoisted(() => ({
+  getMockData: vi.fn(),
+  getFormDetailsFromGlobalVariable: vi.fn(),
+  fetchFormSchema: vi.fn((): FormSchema => {
+    return mockFormSchema
+  }),
+  removeMrfSteps: vi.fn(),
+  createMrfSteps: vi.fn(),
+  parseWorkflowData: vi.fn(),
+}))
+
+vi.mock('../../triggers/new-submission/get-mock-data', () => ({
+  default: mocks.getMockData,
+}))
+
+vi.mock('../../triggers/new-submission/fetch-form-schema', () => ({
+  fetchFormSchema: mocks.fetchFormSchema,
+}))
+
+vi.mock('../../triggers/new-submission/remove-mrf-steps', () => ({
+  removeMrfSteps: mocks.removeMrfSteps,
+}))
+
+vi.mock('../../triggers/new-submission/create-mrf-steps', () => ({
+  createMrfSteps: mocks.createMrfSteps,
+}))
+
+vi.mock('../../triggers/new-submission/get-workflow-data', () => ({
+  parseWorkflowData: mocks.parseWorkflowData,
+}))
+
+vi.mock('../../common/webhook-settings', () => ({
+  registerWebhookUrl: vi.fn(),
+  verifyWebhookUrl: vi.fn(),
+  getFormDetailsFromGlobalVariable: mocks.getFormDetailsFromGlobalVariable,
+}))
+
+vi.mock('../../../../models/step', () => ({
+  default: {
+    query: vi.fn(() => ({
+      findById: vi.fn(() => ({
+        throwIfNotFound: vi.fn(() => ({ parameters: {} })),
+      })),
+    })),
+  },
+}))
+
+describe('new submission trigger', () => {
+  let executionStep: IExecutionStep
+
+  beforeEach(() => {
+    executionStep = {
+      dataOut: {
+        fields: {
+          textFieldId: {
+            question: 'What is your name?',
+            answer: 'herp derp',
+            fieldType: 'textField',
+            order: 1,
+            myInfo: {
+              attr: 'name',
+            },
+          },
+          headerFieldId: {
+            question: 'Section Header',
+            fieldType: 'section',
+            order: 2,
+          },
+        },
+        verifiedSubmitterInfo: {
+          uinFin: 'S1234567B',
+          sgidUinFin: 'S1234567A',
+          cpUid: 'U987654323PLUMBER',
+          cpUen: 'S7654321Z',
+        },
+      },
+    } as unknown as IExecutionStep
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  describe('testRun', () => {
+    const $ = {
+      auth: { data: { formId: '123' } },
+      user: { email: 'test@test.com' },
+      step: {
+        id: '123',
+        position: 1,
+      },
+      flow: {
+        id: 'flow-id',
+      },
+      pushTriggerItem: pushTriggerItemMock,
+      getLastExecutionStep: getLastExecutionStepMock,
+      app: apps.formsg,
+    } as unknown as IGlobalVariable
+
+    const mockData = {
+      formId: '123',
+      responses: {
+        mockTextFieldId: {
+          question: 'What is your name?',
+          answer: 'herp derp',
+        },
+      },
+    }
+
+    const actualData = {
+      formId: '123',
+      submissionTime: '2025-06-17T14:25:14.195+08:00',
+      responses: {
+        textFieldId: {
+          question: 'What is your age?',
+          answer: 10,
+        },
+      },
+    }
+
+    beforeEach(() => {
+      mocks.getMockData.mockResolvedValue(mockData)
+      mocks.getFormDetailsFromGlobalVariable.mockReturnValue({
+        formId: '123',
+      })
+    })
+
+    it('should use mock data if preferMock is true and there is no past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue(null)
+      await trigger.testRun($, { preferMock: true })
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: mockData,
+        meta: {
+          internalId: '',
+          isMock: true,
+          lastTestSubmissionDate: undefined,
+        },
+      })
+    })
+
+    it('should use mock data if preferMock is true even though there is past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue({
+        dataOut: actualData,
+        createdAt: '2025-06-16 07:06:30.155+00',
+      })
+      await trigger.testRun($, { preferMock: true })
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: mockData,
+        meta: {
+          internalId: '',
+          isMock: true,
+          lastTestSubmissionDate: new Date(
+            '2025-06-17T14:25:14.195+08:00',
+          ).toISOString(),
+        },
+      })
+    })
+
+    it('should use mock data if testRunMetadata is undefined and there is no past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue(null)
+      await trigger.testRun($, undefined)
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: mockData,
+        meta: {
+          internalId: '',
+          isMock: true,
+          lastTestSubmissionDate: undefined,
+        },
+      })
+    })
+
+    it('should use last test submission if testRunMetadata is undefined and there is past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue({
+        dataOut: actualData,
+        createdAt: '2025-06-16 07:06:30.155+00',
+      })
+      await trigger.testRun($, undefined)
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: actualData,
+        meta: {
+          internalId: '',
+          isMock: false,
+          lastTestSubmissionDate: new Date(
+            '2025-06-17T14:25:14.195+08:00',
+          ).toISOString(),
+        },
+      })
+    })
+
+    it('should use last test submission if preferMock is false and there is past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue({
+        dataOut: actualData,
+        createdAt: '2025-06-16 07:06:30.155+00',
+      })
+      await trigger.testRun($, { preferMock: false })
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: actualData,
+        meta: {
+          internalId: '',
+          isMock: false,
+          lastTestSubmissionDate: new Date(
+            '2025-06-17T14:25:14.195+08:00',
+          ).toISOString(),
+        },
+      })
+    })
+
+    it('should use mock data if preferMock is false and there is no past submission', async () => {
+      getLastExecutionStepMock.mockResolvedValue(null)
+      await trigger.testRun($, { preferMock: false })
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: mockData,
+        meta: {
+          internalId: '',
+          isMock: true,
+          lastTestSubmissionDate: undefined,
+        },
+      })
+    })
+
+    it('should store the createdAt time if submissionTime is not available', async () => {
+      getLastExecutionStepMock.mockResolvedValue({
+        dataOut: { ...actualData, submissionTime: undefined },
+        createdAt: '2025-06-16 07:06:30.155+00',
+      })
+      await trigger.testRun($, { preferMock: false })
+
+      expect(pushTriggerItemMock).toHaveBeenCalledWith({
+        raw: { ...actualData, submissionTime: undefined },
+        meta: {
+          internalId: '',
+          isMock: false,
+          lastTestSubmissionDate: new Date(
+            '2025-06-16 07:06:30.155+00',
+          ).toISOString(),
+        },
+      })
+    })
+
+    it('should call remove MRF steps function if the form is storage mode', async () => {
+      getLastExecutionStepMock.mockResolvedValue(null)
+      await trigger.testRun($, { preferMock: false })
+      expect(mocks.removeMrfSteps).toHaveBeenCalledOnce()
+    })
+
+    describe('MRF multirespondent flow', () => {
+      const mrfWorkflowData = {
+        trigger: {
+          defaultStepName: 'Step 1',
+          type: 'static',
+          fields: ['field-a'],
+          formWorkflowStepId: 'step-001',
+        },
+        actions: [] as ParsedMrfWorkflowStep[],
+      }
+
+      it('should call createMrfSteps for multirespondent forms with workflow', async () => {
+        getLastExecutionStepMock.mockResolvedValue(null)
+        mocks.fetchFormSchema.mockResolvedValueOnce({
+          form: {
+            ...mockFormSchema.form,
+            workflow: [
+              {
+                _id: 'step-001',
+                edit: ['field-a'],
+                workflow_type: 'static',
+              },
+            ],
+            responseMode: 'multirespondent',
+          },
+        })
+        mocks.parseWorkflowData.mockReturnValue(mrfWorkflowData)
+
+        await trigger.testRun($, { preferMock: true })
+
+        expect(mocks.parseWorkflowData).toHaveBeenCalledOnce()
+        expect(mocks.createMrfSteps).toHaveBeenCalledOnce()
+        expect(mocks.removeMrfSteps).not.toHaveBeenCalled()
+      })
+
+      it('should throw StepError when createMrfSteps fails', async () => {
+        getLastExecutionStepMock.mockResolvedValue(null)
+        mocks.fetchFormSchema.mockResolvedValueOnce({
+          form: {
+            responseMode: 'multirespondent',
+            publicKey: 'public_key',
+            _id: 'form-id',
+            title: 'form-title',
+            status: 'form-status',
+            form_fields: [],
+            authType: 'none',
+            isSubmitterIdCollectionEnabled: true,
+            payments_field: undefined,
+            workflow: [
+              {
+                _id: 'step-001',
+                edit: ['field-a'],
+                workflow_type: 'static',
+              },
+            ],
+          },
+        })
+        mocks.parseWorkflowData.mockReturnValue(mrfWorkflowData)
+        mocks.createMrfSteps.mockRejectedValueOnce(new Error('db error'))
+
+        await expect(trigger.testRun($, { preferMock: true })).rejects.toThrow(
+          'Error syncing MRF steps',
+        )
+      })
+
+      it('should throw StepError when removeMrfSteps fails', async () => {
+        getLastExecutionStepMock.mockResolvedValue(null)
+        mocks.removeMrfSteps.mockRejectedValueOnce(new Error('db error'))
+
+        await expect(trigger.testRun($, { preferMock: true })).rejects.toThrow(
+          'Error removing MRF steps',
+        )
+      })
+
+      it('should call removeMrfSteps for multirespondent forms with empty workflow', async () => {
+        getLastExecutionStepMock.mockResolvedValue(null)
+        mocks.fetchFormSchema.mockResolvedValueOnce({
+          form: {
+            ...mockFormSchema.form,
+            workflow: [],
+            responseMode: 'multirespondent',
+          },
+        })
+
+        await trigger.testRun($, { preferMock: true })
+
+        expect(mocks.removeMrfSteps).toHaveBeenCalledOnce()
+        expect(mocks.createMrfSteps).not.toHaveBeenCalled()
+      })
+
+      it('should call removeMrfSteps for multirespondent forms with undefined workflow', async () => {
+        getLastExecutionStepMock.mockResolvedValue(null)
+        mocks.fetchFormSchema.mockResolvedValueOnce({
+          form: {
+            ...mockFormSchema.form,
+            responseMode: 'multirespondent',
+            workflow: undefined,
+          },
+        })
+
+        await trigger.testRun($, { preferMock: true })
+
+        expect(mocks.removeMrfSteps).toHaveBeenCalledOnce()
+        expect(mocks.createMrfSteps).not.toHaveBeenCalled()
+      })
+    })
+  })
+  describe('dataOut metadata', () => {
+    it('ensures that only question, answer and answerArray props are visible', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      for (const [propName, data] of Object.entries(
+        metadata.fields.textFieldId,
+      )) {
+        // only myInfo contains IDataOutMetadata instead of IDataOutMetadatum
+        if (propName === 'myInfo') {
+          expect((data as IDataOutMetadata)['attr'].isHidden)
+          continue
+        }
+
+        if (['question', 'answer', 'answerArray'].includes(propName)) {
+          expect((data as IDataOutMetadatum).isHidden).toBeUndefined()
+        } else {
+          expect((data as IDataOutMetadatum).isHidden).toEqual(true)
+        }
+      }
+    })
+
+    it('changes the question label to "Question #n"', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId.question.label).toEqual('Question 1')
+    })
+
+    it('changes the answer label to "1. What is your name?"', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId.answer.label).toEqual(
+        '1. What is your name?',
+      )
+    })
+
+    it('positions the answer after the question', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId.question.order).toBeLessThan(
+        metadata.fields.textFieldId.answer.order,
+      )
+    })
+
+    it('should computes order for questions and answers even if order is not provided', async () => {
+      const fields = executionStep.dataOut.fields as IJSONObject
+      delete fields.textFieldId
+      // generate a few fields
+      for (let i = 0; i < 10; i++) {
+        fields[`textFieldId${i + 1}`] = {
+          question: `What is your name? ${i}`,
+          answer: 'herp derp',
+          fieldType: 'textField',
+          order: i < 5 ? i + 1 : null,
+        }
+      }
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId1.question.order).toBe(1)
+      expect(metadata.fields.textFieldId1.answer.order).toBe(1.1)
+      expect(metadata.fields.textFieldId2.question.order).toBe(2)
+      expect(metadata.fields.textFieldId2.answer.order).toBe(2.1)
+      expect(metadata.fields.textFieldId5.question.order).toBe(5)
+      expect(metadata.fields.textFieldId5.answer.order).toBe(5.1)
+      expect(metadata.fields.textFieldId6.question.order).toBe(6)
+      expect(metadata.fields.textFieldId6.answer.order).toBe(6.1)
+    })
+
+    it('sets a label for SingPass verified NRIC/FIN', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.verifiedSubmitterInfo.uinFin.label).toEqual(
+        'NRIC/FIN (Verified)',
+      )
+    })
+
+    it('sets a label for sgID verified NRIC/FIN', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.verifiedSubmitterInfo.sgidUinFin.label).toEqual(
+        'NRIC/FIN (Verified)',
+      )
+    })
+
+    it('sets a label for verified CorpPass UEN', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.verifiedSubmitterInfo.cpUen.label).toEqual(
+        'CorpPass UEN (Verified)',
+      )
+    })
+
+    it('sets a label for verified CorpPass UID', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.verifiedSubmitterInfo.cpUid.label).toEqual(
+        'CorpPass UID (Verified)',
+      )
+    })
+
+    it('sets a label for verified CorpPass UEN', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.verifiedSubmitterInfo.cpUen.label).toEqual(
+        'CorpPass UEN (Verified)',
+      )
+    })
+
+    it('sets type to file for attachment answers', async () => {
+      executionStep.dataOut.fields = {
+        fileFieldId: {
+          question: 'Attach a file.',
+          answer: 's3:bucket_name:abcd/efg/my file.txt',
+          fieldType: 'attachment',
+        },
+      }
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.fileFieldId.answer.type).toEqual('file')
+    })
+
+    it('sets displayed value for attachment answers', async () => {
+      executionStep.dataOut.fields = {
+        fileFieldId: {
+          question: 'Attach a file.',
+          answer: 's3:bucket_name:abcd/efg/my file.txt',
+          fieldType: 'attachment',
+        },
+      }
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.fileFieldId.answer.displayedValue).toEqual(
+        'my file.txt',
+      )
+    })
+
+    it('sets label to the associated question for attachment answers with question number', async () => {
+      executionStep.dataOut.fields = {
+        fileFieldId: {
+          question: 'Attach a file.',
+          answer: 's3:bucket_name:abcd/efg/my file.txt',
+          fieldType: 'attachment',
+        },
+      }
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.fileFieldId.answer.label).toEqual(
+        '1. Attach a file.',
+      )
+    })
+
+    it('should hide header answers but not questions', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.headerFieldId.answer.isHidden).toBe(true)
+      expect(metadata.fields.headerFieldId.question.isHidden).toBeFalsy()
+    })
+
+    it('collapses question variables', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.textFieldId.question.isCollapsedByDefault).toEqual(
+        true,
+      )
+    })
+
+    it('should handle null dataOut', async () => {
+      executionStep.dataOut = null
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata).toEqual(null)
+    })
+
+    it('should handle undefined `dataOut.fields` property', async () => {
+      executionStep.dataOut = {}
+
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata).toEqual(null)
+    })
+
+    describe('formsg payments', () => {
+      beforeEach(() => {
+        executionStep.dataOut.paymentContent = {
+          type: 'payment_charge',
+          status: 'succeeded',
+          payer: 'ken@open.gov.sg',
+          url: 'https://form.gov.sg/api/v3/payments/abcde/12345/invoice/download',
+          paymentIntent: 'pi_3OfIXUC0kzPzcBpr1WOcsRKD',
+          amount: '1.00',
+          productService: '1 x 1',
+          dateTime: '2024-02-02T08:56:08.000Z',
+          transactionFee: '0.54',
+        }
+      })
+
+      it('should set labels for payment data', async () => {
+        const metadata = await trigger.getDataOutMetadata(executionStep)
+
+        expect(metadata).toHaveProperty('paymentContent')
+        for (const key of Object.keys(executionStep.dataOut.paymentContent)) {
+          expect(metadata.paymentContent).toHaveProperty(key)
+          expect(metadata.paymentContent[key]).toHaveProperty('label')
+          expect(typeof metadata.paymentContent[key].label).toBe('string')
+          expect(metadata.paymentContent[key].label.length).toBeGreaterThan(0)
+        }
+      })
+
+      it('should not error out even if some payment fields are not provided', async () => {
+        delete (executionStep.dataOut.paymentContent as IJSONObject)
+          .productService
+        delete (executionStep.dataOut.paymentContent as IJSONObject).url
+
+        const metadata = await trigger.getDataOutMetadata(executionStep)
+
+        // Also check that metadata is still provided for the other fields.
+        for (const key of Object.keys(executionStep.dataOut.paymentContent)) {
+          expect(metadata.paymentContent[key].label.length).toBeGreaterThan(0)
+        }
+      })
+
+      it('should not error out if new payment fields are added', async () => {
+        const paymentContentObject = executionStep.dataOut
+          .paymentContent as IJSONObject
+        paymentContentObject.futureProp = 'sample data'
+
+        const metadata = await trigger.getDataOutMetadata(executionStep)
+
+        // Also check that metadata is still provided for the known fields
+        for (const key of Object.keys(executionStep.dataOut.paymentContent)) {
+          if (key === 'futureProp') {
+            continue
+          }
+          expect(metadata.paymentContent[key].label.length).toBeGreaterThan(0)
+        }
+      })
+
+      it('should not have payment metadata if there is no paymentContent in dataOut', async () => {
+        delete (executionStep.dataOut as IJSONObject).paymentContent
+
+        const metadata = await trigger.getDataOutMetadata(executionStep)
+        expect(metadata).not.toHaveProperty('paymentContent')
+      })
+    })
+  })
+})
+
+describe('new submission trigger for answer array fields', () => {
+  let executionStep: IExecutionStep
+
+  beforeEach(() => {
+    executionStep = {
+      dataOut: {
+        fields: {
+          textFieldId1: {
+            question: 'Have you had your meals?',
+            fieldType: 'checkbox',
+            order: 1,
+            answerArray: ['lunch', 'dinner'],
+          },
+          textFieldId2: {
+            question:
+              'What are your hobbies? When do you do them? (activity, time)',
+            fieldType: 'table',
+            order: 2,
+            answerArray: [
+              ['sleeping', 'night'],
+              ['eating', 'all day'],
+            ],
+            answer: JSON.stringify({
+              rows: [
+                {
+                  data: {
+                    [Buffer.from('Column 1').toString('hex')]: 'sleeping',
+                    [Buffer.from('Column 2').toString('hex')]: 'night',
+                  },
+                },
+                {
+                  data: {
+                    [Buffer.from('Column 1').toString('hex')]: 'eating',
+                    [Buffer.from('Column 2').toString('hex')]: 'all day',
+                  },
+                },
+              ],
+              columns: [
+                {
+                  id: Buffer.from('Column 1').toString('hex'),
+                  label: 'Column 1',
+                  name: 'Column 1',
+                  value: `data.rows.*.data.${Buffer.from('Column 1').toString(
+                    'hex',
+                  )}`,
+                },
+                {
+                  id: Buffer.from('Column 2').toString('hex'),
+                  label: 'Column 2',
+                  name: 'Column 2',
+                  value: `data.rows.*.data.${Buffer.from('Column 2').toString(
+                    'hex',
+                  )}`,
+                },
+              ],
+            }),
+          },
+          textFieldId3: {
+            question: 'Unknown question',
+            fieldType: 'unknown',
+            order: 3,
+            answerArray: ['weird', 'strange'],
+          },
+          addressFieldComplete: {
+            question: 'What is your address?',
+            fieldType: 'address',
+            order: 4,
+            answerArray: [
+              '51',
+              'BRAS BASAH ROAD',
+              'Lazada One',
+              '#08-888',
+              '189554',
+            ],
+          },
+          addressFieldPartial: {
+            question: 'What is your address?',
+            fieldType: 'address',
+            order: 5,
+            answerArray: ['51', 'BRAS BASAH ROAD', '', '', '189554'], // Some empty fields
+          },
+          signatureField: {
+            question: 'Sign here',
+            fieldType: 'signature',
+            order: 6,
+            answerArray: [
+              'draw',
+              '[[123.45, 123.45, 0.5], [543.21, 543.21, 0.5]]',
+            ],
+          },
+        },
+      },
+    } as unknown as IExecutionStep
+  })
+
+  describe('dataOut metadata', () => {
+    it('changes the question label to "Question 1"', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId1.question.label).toEqual('Question 1')
+    })
+
+    it('Checkbox type: changes the answerArray label to a single response', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      const array = metadata.fields.textFieldId1.answerArray
+      // type will be array instead of text!
+      expect(array).toEqual({
+        type: 'array',
+        label: '1. Have you had your meals?',
+        order: 1.1,
+      })
+    })
+
+    it('changes the question label to "Question 2"', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId2.question.label).toEqual('Question 2')
+    })
+
+    it('Table type: changes the answerArray label to a group of rows and columns', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      const array = metadata.fields.textFieldId2.answerArray
+
+      for (let i = 0; i < array.length; i++) {
+        const nestedArray = array[i]
+        for (let j = 0; j < array.length; j++) {
+          expect(nestedArray[j].label).toBe(
+            `2. Row ${i + 1} ${
+              j === 0 ? 'activity' : 'time'
+            } - What are your hobbies? When do you do them?`,
+          )
+        }
+      }
+    })
+
+    it('changes the question label to "Question 3"', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+
+      expect(metadata.fields.textFieldId3.question.label).toEqual('Question 3')
+    })
+
+    it('Unknown type: answerArray label should be undefined', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      expect(metadata.fields.textFieldId3.answerArray).toBeUndefined()
+    })
+
+    it('Address type: includes all address fields', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      const addressMetadata = metadata.fields.addressFieldComplete
+        .answerArray as IDataOutMetadatum[]
+
+      expect(addressMetadata).toHaveLength(5)
+      ADDRESS_LABELS.forEach((label, index) => {
+        expect(addressMetadata[index].label).toEqual(
+          `4.${index + 1}. ${label} - What is your address?`,
+        )
+      })
+    })
+
+    it('Address type: includes all metadata for empty address fields', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      const addressMetadata = metadata.fields.addressFieldPartial
+        .answerArray as IDataOutMetadatum[]
+      ADDRESS_LABELS.forEach((label, index) => {
+        expect(addressMetadata[index].label).toEqual(
+          `5.${index + 1}. ${label} - What is your address?`,
+        )
+      })
+    })
+
+    it('Signature type: includes all metadata for signature fields but it is hidden', async () => {
+      const metadata = await trigger.getDataOutMetadata(executionStep)
+      const signatureMetadata = metadata.fields.signatureField
+        .answerArray as IDataOutMetadatum[]
+      expect(signatureMetadata).toHaveLength(2)
+      signatureMetadata.forEach((metadata, index) => {
+        expect(metadata.isHidden).toEqual(true)
+        expect(metadata.label).toEqual(`6.${index + 1}. Sign here`)
+      })
+    })
+  })
+})
